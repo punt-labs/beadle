@@ -17,7 +17,6 @@ import (
 
 	"github.com/punt-labs/beadle/internal/daemon"
 	"github.com/punt-labs/beadle/internal/email"
-	"github.com/punt-labs/beadle/internal/enable"
 	"github.com/punt-labs/beadle/internal/identity"
 	"github.com/punt-labs/beadle/internal/paths"
 	"github.com/punt-labs/beadle/internal/secret"
@@ -68,8 +67,6 @@ var runCmd = &cobra.Command{
 	Long:  "Start the background daemon. Polls for new mail and blocks until SIGTERM or SIGINT.",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		logger := appLogger
-		checkout, _ := enable.RepoRoot()
-		canPoll := func() bool { return checkout == "" || enable.Effective(checkout).Enabled }
 
 		resolver, err := newResolver()
 		if err != nil {
@@ -192,7 +189,7 @@ var runCmd = &cobra.Command{
 		// count the whole mailbox, matching handler.go's unscoped fetch. Repo
 		// scoping applies only to the interactive serve/MCP poller (DES-033).
 		poller := email.NewPoller(handler.OnNewMail, resolver, logger.With("component", "beadle.email"), email.DefaultDialer{},
-			email.WithRepoScope(func() string { return "" }), email.WithPollGate(canPoll))
+			email.WithRepoScope(func() string { return "" }))
 		if err := poller.Start(); err != nil {
 			return fmt.Errorf("start poller: %w", err)
 		}
