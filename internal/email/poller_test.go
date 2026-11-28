@@ -271,6 +271,15 @@ func TestPollerFollowsEnablementBetweenTicks(t *testing.T) {
 		assert.EqualValues(t, 2, dialer.calls.Load(), "a config changed to n must not dial, even between ticks")
 		assert.Equal(t, "n", p.Status().Interval)
 		assert.False(t, p.Status().Active)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "an idle poller does not dial")
+
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"1m"}`), 0o600))
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		assert.EqualValues(t, 3, dialer.calls.Load(), "a config change in another session wakes the idle poller")
+		assert.Equal(t, "1m", p.Status().Interval)
 	})
 }
 

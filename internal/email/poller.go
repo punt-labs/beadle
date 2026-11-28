@@ -147,7 +147,7 @@ func (p *Poller) Start() error {
 	if err != nil {
 		return err
 	}
-	if d != 0 {
+	if d != 0 || p.canPoll != nil {
 		p.startLoop()
 	}
 	return nil
@@ -197,6 +197,9 @@ func (p *Poller) SetInterval(interval string) error {
 		p.interval = 0
 		p.raw = interval
 		p.mu.Unlock()
+		if p.canPoll != nil {
+			p.startLoop()
+		}
 		return nil
 	}
 
@@ -241,15 +244,7 @@ func (p *Poller) startLoop() {
 
 func (p *Poller) loop(stop chan struct{}, interval time.Duration) {
 	if interval == 0 {
-		if !p.waitForEnablement(stop) {
-			return
-		}
-		var err error
-		interval, err = p.loadInterval()
-		if err != nil {
-			p.recordFailure(err.Error())
-			p.logger.Warn("poller: start", "error", logging.Escape(err.Error()))
-		}
+		interval = p.awaitInterval(stop)
 		if interval == 0 {
 			return
 		}
@@ -264,40 +259,60 @@ func (p *Poller) loop(stop chan struct{}, interval time.Duration) {
 			return
 		case <-ticker.C:
 			if p.canPoll != nil {
-				paused := !p.enabled()
-				if paused && !p.waitForEnablement(stop) {
-					return
-				}
-				next, err := p.loadInterval()
-				if err != nil {
-					p.recordFailure(err.Error())
-					p.logger.Warn("poller: reload interval", "error", logging.Escape(err.Error()))
-					continue
+				var next time.Duration
+				if p.enabled() {
+					var err error
+					next, err = p.loadInterval()
+					if err != nil {
+						p.recordIntervalError(err)
+						continue
+					}
 				}
 				if next == 0 {
-					return
+					ticker.Stop()
+					next = p.awaitInterval(stop)
+					if next == 0 {
+						return
+					}
+					ticker.Reset(next)
+				} else if next != interval {
+					ticker.Reset(next)
 				}
-				if paused || next != interval {
-					interval = next
-					ticker.Reset(interval)
-				}
+				interval = next
 			}
 			p.poll()
 		}
 	}
 }
 
-func (p *Poller) waitForEnablement(stop chan struct{}) bool {
+func (p *Poller) awaitInterval(stop chan struct{}) time.Duration {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	for !p.enabled() {
+	var lastError string
+	for {
+		if p.enabled() {
+			interval, err := p.loadInterval()
+			if err == nil {
+				if interval != 0 {
+					return interval
+				}
+				lastError = ""
+			} else if err.Error() != lastError {
+				lastError = err.Error()
+				p.recordIntervalError(err)
+			}
+		}
 		select {
 		case <-stop:
-			return false
+			return 0
 		case <-ticker.C:
 		}
 	}
-	return true
+}
+
+func (p *Poller) recordIntervalError(err error) {
+	p.recordFailure(err.Error())
+	p.logger.Warn("poller: reload interval", "error", logging.Escape(err.Error()))
 }
 
 func (p *Poller) poll() {
