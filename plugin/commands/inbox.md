@@ -53,6 +53,7 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 ### Disable polling (`n`)
 
 1. Call `set_poll_interval` with `interval: "n"`, even if Beadle is off in this checkout.
+   In an off checkout, this leaves the shared identity's saved interval unchanged.
    If it returns an error, report the error but still remove the cron jobs below.
 2. Delete every existing `/inbox` auto-poll cron job (see "Managing the cron job" below).
 3. Report the `set_poll_interval` response and any jobs deleted.

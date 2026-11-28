@@ -132,6 +132,8 @@ func TestGateToolsReadsCurrentMarker(t *testing.T) {
 	res, err = gate(ctx, stop)
 	require.NoError(t, err)
 	assert.False(t, res.IsError)
+	assert.Contains(t, res.Content[0].(mcplib.TextContent).Text, "saved interval was not changed")
+	assert.Zero(t, dispatched, "the shared-config handler must not run while off")
 	start := mcplib.CallToolRequest{Params: mcplib.CallToolParams{
 		Name: "set_poll_interval", Arguments: map[string]any{"interval": "3m"},
 	}}
@@ -150,7 +152,11 @@ func TestGateToolsReadsCurrentMarker(t *testing.T) {
 	res, err = gate(ctx, req)
 	require.NoError(t, err)
 	assert.False(t, res.IsError)
-	assert.Equal(t, 4, dispatched)
+	assert.Equal(t, 3, dispatched)
+	res, err = gate(ctx, stop)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Equal(t, 4, dispatched, "stopping in an enabled checkout still updates the interval")
 
 	headless := GateTools("")(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		return mcplib.NewToolResultText("ok"), nil

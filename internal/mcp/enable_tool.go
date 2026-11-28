@@ -107,9 +107,11 @@ func (h *handler) status(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.C
 func GateTools(checkout string) server.ToolHandlerMiddleware {
 	return func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
 		return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
-			stopsPolling := req.Params.Name == "set_poll_interval" && req.GetString("interval", "") == "n"
-			if checkout != "" && req.Params.Name != "enable" && req.Params.Name != "status" && !stopsPolling {
+			if checkout != "" && req.Params.Name != "enable" && req.Params.Name != "status" {
 				if state := enable.Effective(checkout); !state.Enabled {
+					if req.Params.Name == "set_poll_interval" && req.GetString("interval", "") == "n" {
+						return textResult("Polling is off in this checkout. The shared identity's saved interval was not changed.")
+					}
 					return mcplib.NewToolResultError("Beadle is " + state.String() + ". Run beadle-email enable or /beadle:beadle enable in this checkout."), nil
 				}
 			}
