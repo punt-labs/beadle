@@ -100,6 +100,19 @@ func TestGateToolsReadsCurrentMarker(t *testing.T) {
 	assert.True(t, res.IsError)
 	assert.Zero(t, dispatched)
 
+	stop := mcplib.CallToolRequest{Params: mcplib.CallToolParams{
+		Name: "set_poll_interval", Arguments: map[string]any{"interval": "n"},
+	}}
+	res, err = gate(ctx, stop)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	start := mcplib.CallToolRequest{Params: mcplib.CallToolParams{
+		Name: "set_poll_interval", Arguments: map[string]any{"interval": "3m"},
+	}}
+	res, err = gate(ctx, start)
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+
 	for _, name := range []string{"enable", "status"} {
 		res, err := gate(ctx, mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: name}})
 		require.NoError(t, err)
@@ -111,7 +124,7 @@ func TestGateToolsReadsCurrentMarker(t *testing.T) {
 	res, err = gate(ctx, req)
 	require.NoError(t, err)
 	assert.False(t, res.IsError)
-	assert.Equal(t, 3, dispatched)
+	assert.Equal(t, 4, dispatched)
 
 	headless := GateTools("")(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		return mcplib.NewToolResultText("ok"), nil

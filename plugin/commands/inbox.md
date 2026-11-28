@@ -52,10 +52,10 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 
 ### Disable polling (`n`)
 
-1. Call `set_poll_interval` with `interval: "n"`. If it returns an error, report the error and
-   stop — do not touch the cron job.
+1. Call `set_poll_interval` with `interval: "n"`, even if Beadle is off in this checkout.
+   If it returns an error, report the error but still remove the cron jobs below.
 2. Delete every existing `/inbox` auto-poll cron job (see "Managing the cron job" below).
-3. Confirm with the `set_poll_interval` response text.
+3. Report the `set_poll_interval` response and any jobs deleted.
 
 ### Show status (`status`)
 
@@ -77,7 +77,8 @@ job) must not be deleted. Match on the exact `: /inbox` suffix only.
 
 ### No argument
 
-Before running the normal flow, call `get_poll_status` and `CronList`. If polling is configured
+Before running the normal flow, call `get_poll_status`. If Beadle is off, stop without calling
+`CronList` or processing mail. Otherwise call `CronList`. If polling is configured
 (the returned interval is not `n` / not `disabled`) and no `CronList` job matches the cleanup rule
 above, recreate the cron job using the interval from `get_poll_status` and the cron expression
 table, with `durable: true`.
