@@ -42,6 +42,12 @@ func TestRegister(t *testing.T) {
 		{"no trailing newline gets separator", "hello", true, "hello\n" + line + "\n"},
 		{"already present is no-op", "# Title\n" + line + "\n", false, "# Title\n" + line + "\n"},
 		{
+			"insert between sorted tool imports without moving human content",
+			"@.punt-labs/alpha/CLAUDE.md\n\n@docs/WORKFLOW.md\n@.punt-labs/local/alpha/CLAUDE.md\n",
+			true,
+			"@.punt-labs/alpha/CLAUDE.md\n\n@docs/WORKFLOW.md\n" + line + "\n@.punt-labs/local/alpha/CLAUDE.md\n",
+		},
+		{
 			"match inside fenced block is not seen",
 			"# Title\n```\n" + line + "\n```\n",
 			true,

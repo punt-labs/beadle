@@ -116,9 +116,9 @@ this repo loads on demand:
 - [`docs/TESTING.md`](docs/TESTING.md) — test pyramid and GPG/Fastmail test config.
 - [`.claude/rules/delegation.md`](.claude/rules/delegation.md) — mission pipelines, worker/evaluator table.
 - [CLI standard](https://github.com/punt-labs/punt-kit/blob/main/standards/cli.md) — command-design reference for `beadle-email`.
-@.punt-labs/vox/CLAUDE.md
-@.punt-labs/ethos/CLAUDE.md
 @.punt-labs/beadle/CLAUDE.md
-@.punt-labs/z-spec/CLAUDE.md
-@.punt-labs/punt/CLAUDE.md
 @.punt-labs/biff/CLAUDE.md
+@.punt-labs/ethos/CLAUDE.md
+@.punt-labs/punt/CLAUDE.md
+@.punt-labs/vox/CLAUDE.md
+@.punt-labs/z-spec/CLAUDE.md
