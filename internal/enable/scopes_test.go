@@ -72,6 +72,21 @@ func TestGuideRemainsPinnedUntilRefresh(t *testing.T) {
 	assert.Equal(t, "{}\n", read(t, config))
 }
 
+func TestRefreshLocalGuideWhenProjectAlsoEnabled(t *testing.T) {
+	root := gitRepo(t)
+	require.NoError(t, Apply(root, "enable", Options{}, nil))
+	require.NoError(t, Apply(root, "enable", Options{Scope: "project"}, nil))
+	local := filepath.Join(root, localDir, "CLAUDE.md")
+	project := filepath.Join(root, projectDir, "CLAUDE.md")
+	require.NoError(t, os.WriteFile(local, []byte("old local\n"), 0o600))
+	require.NoError(t, os.WriteFile(project, []byte("old shared\n"), 0o600))
+	require.NoError(t, Apply(root, "enable", Options{Refresh: true}, nil))
+	assert.Equal(t, string(claudemd.Guide), read(t, local))
+	assert.Equal(t, "old shared\n", read(t, project), "personal refresh cannot edit shared files")
+	require.NoError(t, Apply(root, "enable", Options{Scope: "project", Refresh: true}, nil))
+	assert.Equal(t, string(claudemd.Guide), read(t, project))
+}
+
 func TestLocalEnableRefusesTrackedHostWithoutChangingIt(t *testing.T) {
 	root := gitRepo(t)
 	host := filepath.Join(root, "CLAUDE.local.md")

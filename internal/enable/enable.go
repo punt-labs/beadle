@@ -64,13 +64,16 @@ func Apply(root, action string, options Options, progress Progressf) error {
 	if err != nil {
 		return err
 	}
+	enableScope := func() bool {
+		return !scope.local || !regular(root, projectMarker) || options.Refresh && regular(root, localMarker)
+	}
 	return claudemd.WithPreflightLock(root, func() error {
 		if action == "enable" && regular(root, projectOptOut) && !options.ClearOptOut {
 			return fmt.Errorf("beadle is opted out by %s; use enable --scope project --clear-opt-out to lift it", projectOptOut)
 		}
 		if scope.local {
 			targets := []string{localDisabled, localDir + "/.gitignore", localDir + "/enable-disable.lock"}
-			if action != "enable" || !regular(root, projectMarker) {
+			if action != "enable" || enableScope() {
 				targets = append(targets, localMarker, localDir+"/CLAUDE.md", localDir+"/.vendored-manifest",
 					scope.host, "."+scope.host+".punt-import.lock", ".claude/settings.local.json",
 					".claude/.settings.local.json.punt-import.lock")
@@ -94,7 +97,7 @@ func Apply(root, action string, options Options, progress Progressf) error {
 		if action == "disable" {
 			return disableLocked(root, scope, options.OptOut, progress)
 		}
-		if !scope.local || !regular(root, projectMarker) {
+		if enableScope() {
 			if err := enableLocked(root, scope, options.Refresh, progress); err != nil {
 				return err
 			}
