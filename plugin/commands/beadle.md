@@ -14,8 +14,10 @@ explain the usage without calling a tool.
 Call beadle's `enable` MCP tool with `action` set to the verb and `scope` set
 to the selected scope. After a successful disable that reports Beadle is off,
 call `CronList` and `CronDelete` every job whose prompt is exactly
-`/inbox --scheduled` or the legacy `/inbox`. Match only the exact
-`: /inbox --scheduled` or `: /inbox` suffix in the listing.
+`/inbox --scheduled` or the legacy `/inbox`. Match the entire prompt field,
+not a suffix; for text rows, read the full text after the first colon and space
+that separate the job ID and schedule from the prompt. Skip any job whose full
+prompt is not shown.
 If disable leaves Beadle on, leave the jobs alone. After a successful enable
 that reports a saved inbox polling interval, call `CronList`. If there is no
 job with either exact prompt, call `CronCreate` with `prompt: "/inbox --scheduled"`,

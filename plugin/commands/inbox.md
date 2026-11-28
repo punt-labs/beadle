@@ -69,18 +69,21 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 To delete existing auto-poll cron jobs:
 
 1. Call `CronList`.
-2. For every line with the exact prompt suffix `: /inbox --scheduled` or the legacy
-   `: /inbox`, extract the job ID (the first whitespace-separated token on the line).
+2. Read each job's entire prompt. If `CronList` displays a text row, take all
+   text after the first colon and space that separate the job ID and schedule from the
+   prompt. Never split on a colon inside the prompt or match only a suffix.
+   Extract the job ID (the first whitespace-separated token on the row) only
+   if the whole prompt is exactly `/inbox --scheduled` or the legacy `/inbox`.
 3. Call `CronDelete` for each matching ID.
 
-Do not delete jobs with any other prompt, including argument-bearing invocations
-other than the exact `/inbox --scheduled` prompt.
+Do not delete jobs with any other prompt, including `Reminder: /inbox --scheduled`,
+or jobs for which the full prompt is not shown.
 
 ### Scheduled inbox check
 
 First call `get_poll_status` with `saved_interval: true`. If Beadle is off in
 this checkout or the saved interval is disabled, list and delete the exact
-`: /inbox --scheduled` jobs using the rule above, then stop without processing
+`/inbox --scheduled` jobs using the whole-prompt rule above, then stop without processing
 mail. On any other status error, stop without deleting jobs or processing mail.
 Only if Beadle is on and a saved interval exists, run the inbox flow below,
 starting at step 1; do not create another job.
