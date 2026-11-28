@@ -1,12 +1,15 @@
 package email
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -213,6 +216,71 @@ func TestPoller_Start_InvalidPollIntervalNamesFullSet(t *testing.T) {
 	rest, found = strings.CutSuffix(rest, ", n=disable)")
 	require.True(t, found, "expected %q to end with %q", err.Error(), ", n=disable)")
 	assert.ElementsMatch(t, PollIntervals(), strings.Split(rest, ", "))
+}
+
+type countingPollDialer struct{ calls atomic.Int32 }
+
+func (d *countingPollDialer) Dial(*Config, *slog.Logger) (*Client, error) {
+	d.calls.Add(1)
+	return nil, errors.New("test dial stopped before network access")
+}
+
+func TestPollerFollowsEnablementBetweenTicks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	beadleDir := filepath.Join(home, ".punt-labs", "beadle")
+	require.NoError(t, os.MkdirAll(beadleDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(beadleDir, "default-identity"), []byte("agent@test.com\n"), 0o600))
+	configPath := filepath.Join(beadleDir, "email.json")
+	require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"1m"}`), 0o600))
+	resolver := identity.NewResolver(t.TempDir(), beadleDir, t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		var enabled atomic.Bool
+		dialer := &countingPollDialer{}
+		p := NewPoller(nil, resolver, discardLogger(), dialer, WithPollGate(enabled.Load))
+		require.NoError(t, p.Start())
+		defer p.Stop()
+		synctest.Wait()
+		assert.Zero(t, dialer.calls.Load())
+
+		enabled.Store(true)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.EqualValues(t, 1, dialer.calls.Load(), "enabling starts the configured poller")
+
+		enabled.Store(false)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 1, dialer.calls.Load(), "a disabled checkout must not dial on a scheduled tick")
+
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"2m"}`), 0o600))
+		enabled.Store(true)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "re-enabling resumes the existing poller")
+		assert.Equal(t, "2m", p.Status().Interval)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "the old one-minute cadence is no longer used")
+
+		enabled.Store(false)
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"n"}`), 0o600))
+		enabled.Store(true)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "a config changed to n must not dial, even between ticks")
+		assert.Equal(t, "n", p.Status().Interval)
+		assert.False(t, p.Status().Active)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "an idle poller does not dial")
+
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"1m"}`), 0o600))
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		assert.EqualValues(t, 3, dialer.calls.Load(), "a config change in another session wakes the idle poller")
+		assert.Equal(t, "1m", p.Status().Interval)
+	})
 }
 
 // TestPollIntervals_SortedAscending proves PollIntervals returns the

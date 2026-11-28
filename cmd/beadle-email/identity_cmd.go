@@ -4,13 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/punt-labs/beadle/internal/contacts"
+	"github.com/punt-labs/beadle/internal/enable"
 	"github.com/punt-labs/beadle/internal/identity"
 	"github.com/punt-labs/beadle/internal/paths"
 )
@@ -121,11 +121,13 @@ var identitySetCmd = &cobra.Command{
 		}
 
 		// Detect repo root — don't write to arbitrary CWD
-		repoRoot, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+		root, err := enable.RepoRoot()
 		if err != nil {
 			return fmt.Errorf("not in a git repository — run from a repo root to set per-repo identity")
 		}
-		root := strings.TrimSpace(string(repoRoot))
+		if state := enable.Effective(root); !state.Enabled {
+			return fmt.Errorf("beadle is %s; run beadle-email enable before setting a repo identity", state)
+		}
 
 		// Write per-repo ethos config
 		dir := filepath.Join(root, ".punt-labs")

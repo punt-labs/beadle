@@ -47,6 +47,7 @@ func setPollIntervalTool() mcplib.Tool {
 func getPollStatusTool(marker string) mcplib.Tool {
 	return mcplib.NewTool("get_poll_status",
 		mcplib.WithDescription("Show background inbox poller state: interval, active, last check time, unread count."+marker),
+		mcplib.WithBoolean("saved_interval", mcplib.Description("Read the current interval from the shared identity config instead of the session poller.")),
 	)
 }
 
@@ -128,25 +129,9 @@ func (h *handler) setPollInterval(_ context.Context, req mcplib.CallToolRequest)
 		), nil
 	}
 
-	// Persist to the default identity's config — the same path the poller
-	// reads on restart. We bypass session identity overrides because the
-	// poller always runs as the default identity.
-	id, err := h.resolver.Resolve()
+	cfg, configPath, err := h.pollConfig()
 	if err != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("resolve identity: %v", err)), nil
-	}
-	// Build the fallback path via the non-panicking paths.DataDir() rather
-	// than email.DefaultConfigPath() — DefaultConfigPath panics via
-	// paths.MustDataDir() on a HOME-resolution failure, and an MCP tool
-	// handler must return a clean error, never crash the server, on an
-	// environment failure.
-	dataDir, err := paths.DataDir()
-	if err != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("resolve data dir: %v", err)), nil
-	}
-	cfg, configPath, loadErr := email.LoadIdentityConfig(id, filepath.Join(dataDir, "email.json"))
-	if loadErr != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("load config: %v", loadErr)), nil
+		return mcplib.NewToolResultError(err.Error()), nil
 	}
 	cfg.PollInterval = interval
 	if saveErr := email.SaveConfig(configPath, cfg); saveErr != nil {
@@ -163,7 +148,38 @@ func (h *handler) setPollInterval(_ context.Context, req mcplib.CallToolRequest)
 	return textResult(fmt.Sprintf("polling set to %s", interval))
 }
 
-func (h *handler) getPollStatus(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+func (h *handler) pollConfig() (*email.Config, string, error) {
+	// The poller runs as the default identity, not the session override.
+	id, err := h.resolver.Resolve()
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve identity: %w", err)
+	}
+	dataDir, err := paths.DataDir()
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve data dir: %w", err)
+	}
+	cfg, configPath, err := email.LoadIdentityConfig(id, filepath.Join(dataDir, "email.json"))
+	if err != nil {
+		return nil, "", fmt.Errorf("load config: %w", err)
+	}
+	return cfg, configPath, nil
+}
+
+func (h *handler) getPollStatus(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	st := h.poller.Status()
+	if req.GetBool("saved_interval", false) {
+		cfg, _, err := h.pollConfig()
+		if err != nil {
+			return mcplib.NewToolResultError(err.Error()), nil
+		}
+		if !email.ValidPollInterval(cfg.PollInterval) {
+			return mcplib.NewToolResultError(fmt.Sprintf("invalid saved poll interval %q", cfg.PollInterval)), nil
+		}
+		st.Interval = cfg.PollInterval
+		if _, enabled := cfg.PollDuration(); !enabled {
+			st.Interval = ""
+			st.Active = false
+		}
+	}
 	return textResult(formatPollStatus(st))
 }

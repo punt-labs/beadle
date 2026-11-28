@@ -11,6 +11,7 @@
 !.env.example
 .envrc.local
 .claude/settings.local.json
+CLAUDE.local.md
 .claude/settings.local.*
 .claude/mcp.local.json
 .mcp.local.json
@@ -31,7 +32,6 @@
 # --- Claude Code runtime state ---
 .claude/*
 !.claude/settings.json
-!.claude/.beadle-granted.json
 !.claude/commands/
 !.claude/hooks/
 !.claude/agents/

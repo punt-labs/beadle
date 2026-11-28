@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync/atomic"
@@ -226,6 +227,25 @@ func TestSetPollInterval_DataDirFailureErrorsNotPanics(t *testing.T) {
 		result = callTool(t, s, "set_poll_interval", map[string]any{"interval": "5m"})
 	})
 	assert.True(t, result.IsError, "expected an error result, not a crash")
+}
+
+func TestGetPollStatusReadsSavedIntervalDespiteStaleSessionState(t *testing.T) {
+	s, env, _ := setupHandlerWithPoller(t)
+	args := map[string]any{"saved_interval": true}
+	path := filepath.Join(env.IdentityDir(), "email.json")
+	require.NoError(t, email.SaveConfig(path, &email.Config{PollInterval: "3m"}))
+	current := callTool(t, s, "get_poll_status", args)
+	require.False(t, current.IsError)
+	assert.Contains(t, current.text(), "3m")
+	assert.Contains(t, callTool(t, s, "get_poll_status", nil).text(), "disabled")
+
+	set := callTool(t, s, "set_poll_interval", map[string]any{"interval": "3m"})
+	require.False(t, set.IsError, set.text())
+	require.NoError(t, email.SaveConfig(path, &email.Config{PollInterval: "n"}))
+	current = callTool(t, s, "get_poll_status", args)
+	require.False(t, current.IsError)
+	assert.Contains(t, current.text(), "disabled")
+	assert.Contains(t, callTool(t, s, "get_poll_status", nil).text(), "3m")
 }
 
 // TestServerInstructions_Exposed proves the server surfaces the inbox/poll
