@@ -40,7 +40,7 @@ func Effective(root string) State {
 }
 
 func regular(root, rel string) bool {
-	info, err := os.Stat(filepath.Join(root, rel))
+	info, err := os.Lstat(filepath.Join(root, rel))
 	return err == nil && info.Mode().IsRegular()
 }
 

@@ -97,3 +97,15 @@ func TestLocalEnableRefusesTrackedHostWithoutChangingIt(t *testing.T) {
 	assert.Equal(t, "# Existing\n", read(t, host))
 	assert.NoDirExists(t, filepath.Join(root, ".punt-labs"))
 }
+
+func TestSymlinkedProjectMarkerDoesNotBlockLocalEnable(t *testing.T) {
+	root := gitRepo(t)
+	project := filepath.Join(root, projectMarker)
+	target := filepath.Join(t.TempDir(), "regular")
+	require.NoError(t, os.WriteFile(target, nil, 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(project), 0o750))
+	require.NoError(t, os.Symlink(target, project))
+	assert.Equal(t, State{}, Effective(root))
+	require.NoError(t, Apply(root, "enable", Options{}, nil))
+	assert.Equal(t, State{Enabled: true, Marker: localMarker}, Effective(root))
+}
