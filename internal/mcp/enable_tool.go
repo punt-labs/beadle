@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/punt-labs/beadle/internal/enable"
 )
@@ -28,14 +29,12 @@ const (
 func enableTool() mcplib.Tool {
 	return mcplib.NewTool("enable",
 		mcplib.WithDescription(
-			"Enable or disable beadle guidance in the current repo. "+
-				"action=\"enable\" deposits the beadle user guide into .punt-labs/beadle/, "+
-				"marks the repo enabled, and adds the @.punt-labs/beadle/CLAUDE.md import to "+
-				"the repo CLAUDE.md, and allows beadle's tools in the repo's .claude/settings.json. "+
-				"action=\"disable\" removes that import, those rules and the enabled "+
-				"marker, leaving the directory dormant. Writes working-tree files only — it "+
-				"does not run git, so commit the change through a PR.",
+			"Enable or disable beadle for this checkout (local) or for the project. Project changes should be committed through a PR.",
 		),
+		mcplib.WithString("scope", mcplib.Enum("local", "project"), mcplib.DefaultString("local")),
+		mcplib.WithBoolean("refresh", mcplib.Description("Refresh the deposited guide on enable")),
+		mcplib.WithBoolean("opt_out", mcplib.Description("Record a project-wide opt-out on disable")),
+		mcplib.WithBoolean("clear_opt_out", mcplib.Description("Lift the project-wide opt-out on enable")),
 		mcplib.WithString("action",
 			mcplib.Required(),
 			mcplib.Description("enable or disable"),
@@ -67,16 +66,46 @@ func (h *handler) enable(_ context.Context, req mcplib.CallToolRequest) (*mcplib
 	// Progress is collected, not printed: the MCP surface reports through the
 	// tool result, which repeats the settings.json lines.
 	var report progressLog
-	if act == actionEnable {
-		if err := enable.Enable(root, report.printf); err != nil {
-			return mcplib.NewToolResultError(fmt.Sprintf("enable: %v", err)), nil
+	opts := enable.Options{
+		Scope:       req.GetString("scope", "local"),
+		Refresh:     req.GetBool("refresh", false),
+		OptOut:      req.GetBool("opt_out", false),
+		ClearOptOut: req.GetBool("clear_opt_out", false),
+	}
+	if err := enable.Apply(root, string(act), opts, report.printf); err != nil {
+		return mcplib.NewToolResultError(fmt.Sprintf("%s: %v", act, err)), nil
+	}
+	if opts.Scope == "project" {
+		report.printf("Commit the project changes through a PR.\n")
+	}
+	return textResult(strings.Join(report.lines, "") + "Beadle is " + enable.Effective(root).String())
+}
+
+func statusTool() mcplib.Tool {
+	return mcplib.NewTool("status", mcplib.WithDescription("Report beadle's effective repository enablement."))
+}
+
+func (h *handler) status(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+	if h.repoRoot == nil {
+		return mcplib.NewToolResultError("repo-root resolver not configured"), nil
+	}
+	root, _ := h.repoRoot()
+	return textResult("Beadle is " + enable.Effective(root).String())
+}
+
+// GateTools blocks automatic MCP activity before operational handlers or their
+// telemetry run. The enablement and status tools stay available while off.
+func GateTools(checkout string) server.ToolHandlerMiddleware {
+	return func(next server.ToolHandlerFunc) server.ToolHandlerFunc {
+		return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+			if checkout != "" && req.Params.Name != "enable" && req.Params.Name != "status" {
+				if state := enable.Effective(checkout); !state.Enabled {
+					return mcplib.NewToolResultError("Beadle is " + state.String() + ". Run beadle-email enable or /beadle:beadle enable in this checkout."), nil
+				}
+			}
+			return next(ctx, req)
 		}
-		return textResult(fmt.Sprintf("%sbeadle enabled in %s\ncommit the .punt-labs/beadle/ marker, the CLAUDE.md import and .claude/settings.json through a PR", report.permissions(), root))
 	}
-	if err := enable.Disable(root, false, report.printf); err != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("disable: %v", err)), nil
-	}
-	return textResult(fmt.Sprintf("%sbeadle disabled in %s\ncommit the removed marker, import and permission rules through a PR", report.permissions(), root))
 }
 
 // progressLog collects enable/disable progress so the tool result can repeat
@@ -85,14 +114,4 @@ type progressLog struct{ lines []string }
 
 func (l *progressLog) printf(format string, a ...any) {
 	l.lines = append(l.lines, fmt.Sprintf(format, a...))
-}
-
-func (l *progressLog) permissions() string {
-	var b strings.Builder
-	for _, line := range l.lines {
-		if strings.Contains(line, ".claude/settings.json") {
-			b.WriteString(line)
-		}
-	}
-	return b.String()
 }

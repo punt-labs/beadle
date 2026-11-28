@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,8 @@ func TestGrantCreatesSettingsWithEveryRule(t *testing.T) {
 	added, err := Grant(root)
 	require.NoError(t, err)
 	assert.Equal(t, Rules, added)
-	assert.Equal(t, asAny(Allow...), allowList(t, root))
-	assert.Equal(t, asAny(Ask...), tierList(t, root, "ask"))
+	assert.Equal(t, asAny(slices.Sorted(slices.Values(Allow))...), allowList(t, root))
+	assert.Equal(t, asAny(slices.Sorted(slices.Values(Ask))...), tierList(t, root, "ask"))
 }
 
 func TestGrantKeepsOtherSettingsAndAddsOnlyMissing(t *testing.T) {
@@ -67,7 +68,7 @@ func TestGrantKeepsOtherSettingsAndAddsOnlyMissing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Rules[1:], added)
 	assert.Equal(t, map[string]any{"A": "1"}, readSettings(t, root)["env"])
-	assert.Equal(t, asAny(append([]string{"Read"}, Allow...)...), allowList(t, root))
+	assert.Equal(t, asAny(append([]string{"Read"}, slices.Sorted(slices.Values(Allow))...)...), allowList(t, root))
 }
 
 func TestGrantIsIdempotent(t *testing.T) {
@@ -95,10 +96,10 @@ func TestUnsafeOperationsAsk(t *testing.T) {
 		assert.NotContains(t, Ask, rule, "no -* catch-all: --version must not prompt")
 		assert.Equal(t, "ask", tierOf(rule))
 	}
-	for _, verb := range []string{"serve", "install", "uninstall", "enable", "disable", "identity set", "contact add", "contact remove"} {
+	for _, verb := range []string{"install", "uninstall", "identity set", "contact add", "contact remove"} {
 		assert.Contains(t, Ask, "Bash(beadle-email "+verb+":*)")
 	}
-	for _, tool := range []string{"enable", "switch_identity", "add_contact", "remove_contact"} {
+	for _, tool := range []string{"switch_identity", "add_contact", "remove_contact"} {
 		assert.Contains(t, Ask, "mcp__plugin_beadle_email__"+tool)
 	}
 	for _, rule := range Ask {
@@ -206,10 +207,19 @@ func TestGrantSurvivesClaudeSwappedForSymlinkDuringLockWait(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	release := make(chan struct{})
 	held := make(chan struct{})
+	lockDone := make(chan error, 1)
 	go func() {
-		_ = withLock(c, func() error { close(held); <-release; return nil })
+		lockDone <- withLock(c, lockName, func() error { close(held); <-release; return nil })
 	}()
-	<-held
+	select {
+	case err := <-lockDone:
+		t.Fatalf("test could not hold the settings lock: %v", err)
+	case <-held:
+	}
+	t.Cleanup(func() {
+		close(release)
+		assert.NoError(t, <-lockDone)
+	})
 
 	done := make(chan error, 1)
 	go func() { _, err := Grant(repo); done <- err }()
@@ -225,7 +235,7 @@ func TestGrantSurvivesClaudeSwappedForSymlinkDuringLockWait(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "settings.json"), []byte(`{"victim":true}`), 0o600))
 	require.NoError(t, os.Rename(filepath.Join(repo, ".claude"), moved))
 	require.NoError(t, os.Symlink(outside, filepath.Join(repo, ".claude")))
-	close(release)
+	release <- struct{}{}
 	require.NoError(t, <-done, "Grant holds the original directory and succeeds there")
 
 	data, err := os.ReadFile(filepath.Join(outside, "settings.json"))
@@ -245,7 +255,7 @@ func TestGrantSurvivesClaudeSwappedForSymlinkDuringLockWait(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(data, &got))
 	assert.Equal(t, map[string]string{"A": "1"}, got.Env, "pre-existing content is kept")
-	assert.Equal(t, Allow, got.Permissions.Allow, "the rules landed in the moved original")
+	assert.Equal(t, slices.Sorted(slices.Values(Allow)), got.Permissions.Allow, "the rules landed in the moved original")
 }
 
 func TestGrantRefusesSymlinkedLockFile(t *testing.T) {
@@ -309,14 +319,14 @@ func TestRevokeKeepsRulesPresentBeforeGrant(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "record removed once nothing remains granted")
 }
 
-func TestRevokeWithoutRecordRemovesNothing(t *testing.T) {
+func TestRevokeWithoutRecordRemovesOwnedRules(t *testing.T) {
 	root := t.TempDir()
 	writeSettings(t, root, `{"permissions":{"allow":["Skill(beadle:*)"]}}`)
 	removed, unrecorded, err := Revoke(root)
 	require.NoError(t, err)
-	assert.Empty(t, removed)
-	assert.Equal(t, []string{"Skill(beadle:*)"}, unrecorded, "a beadle rule no record explains is reported, not removed")
-	assert.Equal(t, asAny("Skill(beadle:*)"), allowList(t, root))
+	assert.Equal(t, []string{"Skill(beadle:*)"}, removed)
+	assert.Empty(t, unrecorded)
+	assert.Empty(t, allowList(t, root))
 }
 
 func TestRevokeWithRecordStaysQuietAboutOtherRules(t *testing.T) {
@@ -353,7 +363,7 @@ func TestRemoveRollsBackOnlyTheGivenRules(t *testing.T) {
 	assert.Equal(t, asAny(Allow[2:]...), allowList(t, root))
 	again, _, err := Revoke(root)
 	require.NoError(t, err)
-	assert.Equal(t, added[2:], again, "the record kept the rest")
+	assert.ElementsMatch(t, added[2:], again, "the rest stayed in settings")
 }
 
 func TestPreflightWritesNothing(t *testing.T) {
@@ -367,30 +377,25 @@ func TestPreflightWritesNothing(t *testing.T) {
 	require.ErrorIs(t, Preflight(bad), ErrRefused)
 }
 
-func TestGrantWritesRecordAndFreshRevokeUsesIt(t *testing.T) {
+func TestFreshCloneRevokeDoesNotNeedARecord(t *testing.T) {
 	root := t.TempDir()
 	writeSettings(t, root, `{"permissions":{"allow":["Skill(beadle:mail)","Read"]}}`)
 	added, err := Grant(root)
 	require.NoError(t, err)
 
-	record, err := os.ReadFile(filepath.Join(root, ".claude", grantedName))
-	require.NoError(t, err, "the record sits next to settings.json")
-	var recorded []string
-	require.NoError(t, json.Unmarshal(record, &recorded))
-	assert.Equal(t, added, recorded)
+	assert.NoFileExists(t, filepath.Join(root, ".claude", grantedName))
 
-	// A collaborator's clone carries only the committed files; a fresh Revoke
-	// must read the record and remove exactly the granted set.
+	// A collaborator's clone carries only the committed settings.
 	clone := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(clone, ".claude"), 0o750))
-	for _, name := range []string{settingsName, grantedName} {
+	for _, name := range []string{settingsName} {
 		data, readErr := os.ReadFile(filepath.Join(root, ".claude", name))
 		require.NoError(t, readErr)
 		require.NoError(t, os.WriteFile(filepath.Join(clone, ".claude", name), data, 0o600))
 	}
 	removed, _, err := Revoke(clone)
 	require.NoError(t, err)
-	assert.Equal(t, added, removed, "exactly the granted set, no more and no fewer")
+	assert.ElementsMatch(t, added, removed, "exactly the granted set, no more and no fewer")
 	assert.Equal(t, asAny("Skill(beadle:mail)", "Read"), allowList(t, clone))
 }
 
@@ -422,7 +427,7 @@ func TestGrantKeepsAnUnrecordedLegacyRule(t *testing.T) {
 	writeSettings(t, root, `{"permissions":{"ask":["Bash(beadle-email -*)"]}}`)
 	_, err := Grant(root)
 	require.NoError(t, err)
-	assert.Contains(t, tierList(t, root, "ask"), "Bash(beadle-email -*)", "a hand-written rule is the operator's")
+	assert.Contains(t, tierList(t, root, "ask"), "Bash(beadle-email -*)")
 }
 
 func TestRevokeRemovesRecordedLegacyAskRule(t *testing.T) {
@@ -435,12 +440,12 @@ func TestRevokeRemovesRecordedLegacyAskRule(t *testing.T) {
 	assert.Equal(t, asAny("Bash(ls:*)"), tierList(t, root, "ask"))
 }
 
-func TestRevokeWithoutRecordReportsALeftoverLegacyRule(t *testing.T) {
+func TestRevokeWithoutRecordKeepsALegacyRule(t *testing.T) {
 	root := t.TempDir()
 	writeSettings(t, root, `{"permissions":{"ask":["Bash(beadle-email contact -*)"]}}`)
 	removed, unrecorded, err := Revoke(root)
 	require.NoError(t, err)
 	assert.Empty(t, removed)
-	assert.Equal(t, []string{"Bash(beadle-email contact -*)"}, unrecorded)
-	assert.Equal(t, asAny("Bash(beadle-email contact -*)"), tierList(t, root, "ask"))
+	assert.Empty(t, unrecorded)
+	assert.Contains(t, tierList(t, root, "ask"), "Bash(beadle-email contact -*)")
 }

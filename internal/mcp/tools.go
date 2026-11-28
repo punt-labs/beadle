@@ -88,6 +88,7 @@ func RegisterTools(s *server.MCPServer, resolver *identity.Resolver, logger *slo
 	s.AddTool(switchIdentityTool(), h.switchIdentity)
 
 	s.AddTool(enableTool(), h.enable)
+	s.AddTool(statusTool(), h.status)
 
 	var marker *UnreadMarker
 	if h.poller != nil {

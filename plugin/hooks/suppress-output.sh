@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 [[ -f "$HOME/.punt-hooks-kill" ]] && exit 0
+# shellcheck source=plugin/hooks/repo-enabled.sh
+source "$(dirname "${BASH_SOURCE[0]}")/repo-enabled.sh"
+beadle_repo_enabled || exit 0
 # Format beadle-email MCP tool output for the UI panel.
 #
 # Two-channel display (see punt-kit/patterns/two-channel-display.md):

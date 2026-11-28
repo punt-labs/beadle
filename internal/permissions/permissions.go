@@ -1,5 +1,5 @@
 // Package permissions adds and removes beadle's Claude Code permission rules in one
-// repo's .claude/settings.json. beadle-email enable is the operator's explicit
+// repo's .claude/settings.json or settings.local.json. beadle-email enable is the operator's explicit
 // opt-in, so it — not plugin startup — grants the rules, and disable removes
 // exactly the set that enable added. Nothing here touches the user-global
 // ~/.claude/settings.json (punt-kit permissions.md §6). The beadle-dev plugin's
@@ -10,11 +10,7 @@
 // that would lead outside it, even a symlink swapped in while the flock is being
 // waited on. A symlink that resolves inside .claude is followed.
 //
-// On-disk contract: the rules a grant added are recorded in
-// .claude/.beadle-granted.json (a JSON list of strings). Revoke removes only the
-// recorded rules, so a rule the repo carried before enable survives
-// disable. A repo with no record has nothing to revoke. Commit the record with
-// settings.json.
+// Rules are owned by exact value, with no auxiliary grant record.
 //
 // Edits keep settings.json's key order and every value's bytes (number text and
 // string escaping included) outside the permissions tiers it edits. The file as a whole is
@@ -41,24 +37,20 @@ import (
 // Allow and Ask are the rule set enable grants: a broad allow per surface with
 // exact ask carve-outs (permissions.md § 6). Claude Code evaluates ask before
 // allow, so the carve-outs still prompt while new safe commands, MCP tools and
-// skills work without a rule update. They cover what installs or serves
-// beadle, changes enablement, or changes who may direct the agent (identity and
-// contacts). A flag before the verb (beadle-email identity --json set) runs
+// skills work without a rule update. They cover what installs or uninstalls
+// beadle, or changes who may direct the agent (identity and contacts). A flag
+// before the verb (beadle-email identity --json set) runs
 // under the broad allow: the ask tier is a safety net, not a security boundary
 // (punt-kit DES-039). The MCP grant is the plugin namespace:
 // beadle-email install registers a native server only with --standalone.
 var (
 	Allow = []string{"Bash(beadle-email:*)", "mcp__plugin_beadle_email__*", "Skill(beadle:*)"}
 	Ask   = []string{
-		"Bash(beadle-email serve:*)",
 		"Bash(beadle-email install:*)",
 		"Bash(beadle-email uninstall:*)",
-		"Bash(beadle-email enable:*)",
-		"Bash(beadle-email disable:*)",
 		"Bash(beadle-email identity set:*)",
 		"Bash(beadle-email contact add:*)",
 		"Bash(beadle-email contact remove:*)",
-		"mcp__plugin_beadle_email__enable",
 		"mcp__plugin_beadle_email__switch_identity",
 		"mcp__plugin_beadle_email__add_contact",
 		"mcp__plugin_beadle_email__remove_contact",
@@ -66,24 +58,25 @@ var (
 )
 
 // Legacy lists ask rules an earlier beadle granted and this one does not: the
-// -* catch-alls made beadle-email --version prompt (punt-kit DES-039). Grant
-// strips a recorded one, and tierOf files them under ask so Revoke removes it.
+// -* catch-alls made beadle-email --version prompt (punt-kit DES-039).
 var Legacy = []string{
+	"Bash(beadle-email serve:*)",
+	"Bash(beadle-email enable:*)",
+	"Bash(beadle-email disable:*)",
+	"mcp__plugin_beadle_email__enable",
 	"Bash(beadle-email -*)",
 	"Bash(beadle-email identity -*)",
 	"Bash(beadle-email contact -*)",
 }
 
 // Rules is every value enable owns. Grant adds each missing member to its tier;
-// Revoke removes every rule the record says a grant added, so a rule retired
-// from this set is still removed by disable in a repo an older version enabled.
+// Revoke removes these values and legacy rules originally owned by beadle.
 var Rules = slices.Concat(Allow, Ask)
 
 // tiers lists the permissions keys beadle edits, in file order.
 var tiers = []string{"allow", "ask"}
 
-// tierOf names the permissions key a rule lives in. A recorded rule retired
-// from the set was an allow rule.
+// tierOf names the permissions key a rule lives in.
 func tierOf(rule string) string {
 	if slices.Contains(Ask, rule) || slices.Contains(Legacy, rule) {
 		return "ask"
@@ -103,45 +96,53 @@ const (
 	newFileMode  = 0o644
 )
 
-// request describes one edit. rules is the explicit set to remove; when nil on a
-// removal, the recorded set is removed.
+// request describes one edit. When rules is nil on removal, all owned rules are removed.
 type request struct {
 	add   bool
 	dry   bool
 	rules []string
+	local bool
 }
 
-// Grant appends each missing rule to <root>/.claude/settings.json, creating the
-// file when absent, records the rules it added, and returns them. In the same
-// edit it strips each Legacy rule the record lists, so a repo an earlier beadle
-// enabled holds only the current set; those removals are not reported.
-func Grant(root string) ([]string, error) {
-	changed, _, err := run(root, request{add: true})
+// SettingsName returns the settings filename for the given scope.
+func SettingsName(local bool) string {
+	if local {
+		return "settings.local.json"
+	}
+	return settingsName
+}
+
+func (q request) lockName() string {
+	if q.local {
+		return ".settings.local.json.punt-import.lock"
+	}
+	return lockName
+}
+
+// Grant inserts each missing rule in the scope's settings, creating the file
+// when absent. It returns the rules it added and removes obsolete ask rules.
+func Grant(root string, local ...bool) ([]string, error) {
+	changed, _, err := run(root, request{add: true, local: len(local) > 0 && local[0]})
 	return changed, err
 }
 
-// Revoke removes the rules a previous Grant recorded from
-// <root>/.claude/settings.json and returns the rules removed. A repo with no
-// settings file is left untouched. It also returns the members of Rules and
-// Legacy present in settings.json when no record exists: they are left in
-// place because nothing shows beadle granted them, and the caller should say so.
-func Revoke(root string) (removed, unrecorded []string, err error) {
-	return run(root, request{})
+// Revoke removes the owned rules from the scope's settings by exact value.
+func Revoke(root string, local ...bool) (removed, unrecorded []string, err error) {
+	return run(root, request{local: len(local) > 0 && local[0]})
 }
 
-// Remove withdraws the given rules, which must be members of Rules, and drops
-// them from the record. Enable uses it to roll back exactly what it just added.
-func Remove(root string, rules []string) ([]string, error) {
+// Remove withdraws the given rules. Enable uses it to roll back what it just added.
+func Remove(root string, rules []string, local ...bool) ([]string, error) {
 	if len(rules) == 0 {
 		return nil, nil
 	}
-	changed, _, err := run(root, request{rules: rules})
+	changed, _, err := run(root, request{rules: rules, local: len(local) > 0 && local[0]})
 	return changed, err
 }
 
 // Preflight reports, without writing anything, whether Grant would be refused.
-func Preflight(root string) error {
-	_, _, err := run(root, request{add: true, dry: true})
+func Preflight(root string, local ...bool) error {
+	_, _, err := run(root, request{add: true, dry: true, local: len(local) > 0 && local[0]})
 	return err
 }
 
@@ -164,7 +165,7 @@ func run(root string, q request) (changed, unrecorded []string, err error) {
 	}
 	dir := filepath.Join(root, claudeDir)
 	// A fast preflight; the confined handle below is what holds the line.
-	present, err := settingsPresent(dir, filepath.Join(dir, settingsName))
+	present, err := settingsPresent(dir, filepath.Join(dir, SettingsName(q.local)))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -192,7 +193,7 @@ func run(root string, q request) (changed, unrecorded []string, err error) {
 		_, _, err := transact(c, q)
 		return nil, nil, err
 	}
-	err = withLock(c, func() error {
+	err = withLock(c, q.lockName(), func() error {
 		var txErr error
 		changed, unrecorded, txErr = transact(c, q)
 		return txErr
@@ -227,36 +228,40 @@ func settingsPresent(dir, file string) (bool, error) {
 	return true, nil
 }
 
-// transact performs one edit inside the confined directory and returns the
-// rules changed, and on a revoke the rules allowed but never recorded. The
-// record is written before settings.json on a grant and after it on a removal,
-// so a crash never leaves a granted rule unrecorded. If the settings write
-// fails on a grant, the previous record is restored; a crash between the two
-// writes leaves the record a superset of settings, the safe direction.
+// transact performs one edit inside the confined directory.
 func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
-	data, err := readConfined(c, settingsName)
+	settingsFile := SettingsName(q.local)
+	data, err := readConfined(c, settingsFile)
 	if err != nil {
 		return nil, nil, err
 	}
-	granted, err := readGranted(c)
-	if err != nil {
-		return nil, nil, handEdit(err)
+	var legacy []string
+	if !q.local && q.rules == nil {
+		record, err := readConfined(c, grantedName)
+		if err != nil {
+			return nil, nil, err
+		}
+		var granted []string
+		if len(record) > 0 && json.Unmarshal(record, &granted) == nil {
+			for _, rule := range Legacy {
+				if slices.Contains(granted, rule) {
+					legacy = append(legacy, rule)
+				}
+			}
+		}
 	}
 	rules := q.rules
 	switch {
 	case q.add:
 		rules = Rules
 	case rules == nil:
-		rules = granted
+		rules = slices.Concat(Rules, legacy)
 	}
 
 	var retired []string
-	if q.add {
-		// Only a Legacy rule the record says beadle granted is stripped; one the
-		// operator wrote by hand is theirs.
-		recorded := slices.DeleteFunc(slices.Clone(Legacy), func(s string) bool { return !slices.Contains(granted, s) })
+	if q.add && len(legacy) > 0 {
 		var stripped []byte
-		if retired, stripped, err = plan(data, false, recorded); err != nil {
+		if retired, stripped, err = plan(data, false, legacy); err != nil {
 			return nil, nil, handEdit(err)
 		}
 		if len(retired) > 0 {
@@ -270,61 +275,28 @@ func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
 	if q.dry {
 		return nil, nil, nil
 	}
-	if q.add {
-		if len(changed) == 0 && len(retired) == 0 {
-			return nil, nil, nil
-		}
-		if out == nil {
-			out = data
-		}
-		// A stripped Legacy rule stays recorded, so a crash before the settings
-		// write still leaves Revoke able to remove it.
-		merged := slices.Clone(granted)
-		for _, rule := range changed {
-			if !slices.Contains(merged, rule) {
-				merged = append(merged, rule)
-			}
-		}
-		if err := writeGranted(c, merged); err != nil {
-			return nil, nil, err
-		}
-		if err := writeAtomic(c, settingsName, out); err != nil {
-			if rbErr := writeGranted(c, granted); rbErr != nil {
-				err = errors.Join(err, fmt.Errorf("restoring %s: %w", grantedName, rbErr))
-			}
-			return nil, nil, err
-		}
-		return changed, nil, nil
+	if len(retired) > 0 && out == nil {
+		out = data
 	}
-	if q.rules == nil && len(granted) == 0 {
-		// No record: rules in allow stay put, but the operator is told.
-		stray := slices.DeleteFunc(slices.Concat(Rules, Legacy), func(s string) bool { return slices.Contains(granted, s) })
-		if unrecorded, _, err = plan(data, false, stray); err != nil {
-			return nil, nil, handEdit(err)
-		}
-	}
-	if len(changed) > 0 {
-		if err := writeAtomic(c, settingsName, out); err != nil {
+	if out != nil {
+		if err := writeAtomic(c, settingsFile, out); err != nil {
 			return nil, nil, err
 		}
 	}
-	rest := slices.DeleteFunc(slices.Clone(granted), func(s string) bool { return slices.Contains(rules, s) })
-	if len(rest) != len(granted) {
-		if err := writeGranted(c, rest); err != nil {
-			return nil, nil, err
+	if !q.local && q.rules == nil {
+		if err := c.Remove(grantedName); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, fmt.Errorf("removing obsolete %s: %w", grantedName, err)
 		}
 	}
 	return changed, unrecorded, nil
 }
 
-// handEdit tells the operator how to get past a refusal: the file is theirs, so
-// beadle will not repair it, and disable (purge included) stays blocked until
-// they do.
+// handEdit tells the operator how to get past a settings refusal.
 func handEdit(err error) error {
 	if !errors.Is(err, ErrRefused) {
 		return err
 	}
-	return fmt.Errorf("%w; fix .claude/settings.json (and .beadle-granted.json) by hand, then retry; enable and disable stay blocked until then", err)
+	return fmt.Errorf("%w; fix the Claude Code settings file by hand, then retry", err)
 }
 
 // member is one key of a JSON object with its value kept as written.
@@ -411,7 +383,14 @@ func editTier(perms []member, tier string, add bool, rules []string) ([]member, 
 				if err != nil {
 					return nil, nil, err
 				}
-				list = append(list, enc)
+				at := slices.IndexFunc(list, func(raw json.RawMessage) bool {
+					s, ok := ruleString(raw)
+					return ok && s > rule
+				})
+				if at < 0 {
+					at = len(list)
+				}
+				list = slices.Insert(list, at, enc)
 				changed = append(changed, rule)
 			}
 		}
@@ -569,33 +548,6 @@ func readConfined(c *os.Root, name string) ([]byte, error) {
 	return data, nil
 }
 
-func readGranted(c *os.Root) ([]string, error) {
-	data, err := readConfined(c, grantedName)
-	if err != nil || data == nil {
-		return nil, err
-	}
-	var granted []string
-	if err := json.Unmarshal(data, &granted); err != nil {
-		return nil, fmt.Errorf("%w: %s is not a JSON list of strings: %w", ErrRefused, grantedName, err)
-	}
-	return granted, nil
-}
-
-// writeGranted records the granted rules, or deletes the record when none remain.
-func writeGranted(c *os.Root, granted []string) error {
-	if len(granted) == 0 {
-		if err := c.Remove(grantedName); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("removing %s: %w", grantedName, err)
-		}
-		return nil
-	}
-	data, err := json.MarshalIndent(granted, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encoding %s: %w", grantedName, err)
-	}
-	return writeAtomic(c, grantedName, append(data, '\n'))
-}
-
 // writeAtomic replaces name in c with data through a temp file and rename, all
 // confined to c.
 func writeAtomic(c *os.Root, name string, data []byte) (err error) {
@@ -654,7 +606,7 @@ func createTemp(c *os.Root) (string, *os.File, error) {
 // withLock holds an exclusive flock on the tool-agnostic sibling lock file that
 // every punt tool takes before editing settings.json. The lock is opened through
 // c, so a symlinked lock cannot lead outside .claude.
-func withLock(c *os.Root, fn func() error) error {
+func withLock(c *os.Root, lockName string, fn func() error) error {
 	lock, err := c.OpenFile(lockName, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("opening lock %s: %w", lockName, err)

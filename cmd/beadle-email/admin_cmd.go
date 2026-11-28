@@ -18,6 +18,7 @@ import (
 
 	"github.com/punt-labs/beadle/internal/contacts"
 	"github.com/punt-labs/beadle/internal/email"
+	"github.com/punt-labs/beadle/internal/enable"
 	"github.com/punt-labs/beadle/internal/identity"
 	mcptools "github.com/punt-labs/beadle/internal/mcp"
 	"github.com/punt-labs/beadle/internal/paths"
@@ -39,6 +40,8 @@ var serveCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		logger := appLogger.With("component", "beadle.mcp")
+		checkout, _ := enable.RepoRoot()
+		canPoll := func() bool { return checkout == "" || enable.Effective(checkout).Enabled }
 		resolver, err := newResolver()
 		if err != nil {
 			return err
@@ -49,6 +52,7 @@ var serveCmd = &cobra.Command{
 			version,
 			server.WithToolCapabilities(true),
 			server.WithInstructions(mcptools.ServerInstructions),
+			server.WithToolHandlerMiddleware(mcptools.GateTools(checkout)),
 			server.WithExperimental(map[string]any{
 				"claude/channel": map[string]any{},
 			}),
@@ -76,7 +80,8 @@ var serveCmd = &cobra.Command{
 				marker.Update(unseen)
 			}
 		}
-		poller := email.NewPoller(onNewMail, resolver, logger.With("component", "beadle.email"), email.DefaultDialer{}, email.WithCountObserver(observeCount))
+		poller := email.NewPoller(onNewMail, resolver, logger.With("component", "beadle.email"), email.DefaultDialer{},
+			email.WithCountObserver(observeCount), email.WithPollGate(canPoll))
 		marker = mcptools.RegisterTools(s, resolver, logger, mcptools.WithEthosDir(ethosDir), mcptools.WithPoller(poller), mcptools.WithUsage(appUsage))
 		if err := poller.Start(); err != nil {
 			logger.Error("background polling failed to start", "error", logging.Escape(err.Error()))
@@ -140,6 +145,8 @@ var doctorCmd = &cobra.Command{
 		var checks []doctorCheck
 
 		checks = append(checks, doctorCheck{"version", "OK", version})
+		checkout, _ := enable.RepoRoot()
+		checks = append(checks, doctorCheck{"enablement", "OK", enable.Effective(checkout).String()})
 
 		// Check identity resolution
 		var id *identity.Identity
@@ -314,6 +321,9 @@ var statusCmd = &cobra.Command{
 	Short: "Show current state",
 	Long:  "Show operational state: version, IMAP/SMTP settings, identity, contacts count.",
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		checkout, _ := enable.RepoRoot()
+		state := enable.Effective(checkout)
+		status := map[string]string{"version": version, "enablement": state.String(), "enablement_marker": state.Marker}
 		resolver, err := newResolver()
 		if err != nil {
 			return err
@@ -322,6 +332,8 @@ var statusCmd = &cobra.Command{
 
 		cfg, usedConfigPath, err := loadConfigForCmd(cmd, id, idErr, statusConfig)
 		if err != nil {
+			status["config_error"] = err.Error()
+			printStatus(status)
 			return err
 		}
 
@@ -335,8 +347,7 @@ var statusCmd = &cobra.Command{
 			contactsCount = fmt.Sprintf("%d", cs.Count())
 		}
 
-		status := map[string]string{
-			"version":        version,
+		for key, value := range map[string]string{
 			"imap_host":      cfg.IMAPHost,
 			"imap_port":      fmt.Sprintf("%d", cfg.IMAPPort),
 			"imap_user":      cfg.IMAPUser,
@@ -349,6 +360,8 @@ var statusCmd = &cobra.Command{
 			"config":         usedConfigPath,
 			"contacts_path":  contactsPath,
 			"contacts_count": contactsCount,
+		} {
+			status[key] = value
 		}
 		if idErr == nil {
 			status["identity_email"] = id.Email
@@ -366,13 +379,17 @@ var statusCmd = &cobra.Command{
 			status["contacts_error"] = contactsError
 		}
 
-		g.printResult(status, func() {
-			for k, v := range status {
-				fmt.Printf("%-18s %s\n", k+":", v)
-			}
-		})
+		printStatus(status)
 		return nil
 	},
+}
+
+func printStatus(status map[string]string) {
+	g.printResult(status, func() {
+		for k, v := range status {
+			fmt.Printf("%-18s %s\n", k+":", v)
+		}
+	})
 }
 
 func init() {

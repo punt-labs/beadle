@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/punt-labs/beadle/internal/email"
+	"github.com/punt-labs/beadle/internal/enable"
 	"github.com/punt-labs/beadle/internal/paths"
 )
 
@@ -90,6 +91,9 @@ var uninstallCmd = &cobra.Command{
 	Long:  "Remove MCP registration and deployed commands. Permission rules live in each repo's .claude/settings.json; beadle-email disable removes them.",
 	RunE: func(_ *cobra.Command, _ []string) error {
 		removed := 0
+		if err := enable.CleanupLegacyImport(); err != nil {
+			fmt.Fprintf(os.Stderr, "Removing legacy user import: %v\n", err)
+		}
 
 		// 1. Remove the standalone MCP registration at user scope — the exact
 		// scope install can add, keeping uninstall symmetric with install.

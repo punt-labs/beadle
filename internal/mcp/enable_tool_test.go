@@ -15,7 +15,7 @@ func enableReq(action string) mcplib.CallToolRequest {
 	return mcplib.CallToolRequest{
 		Params: mcplib.CallToolParams{
 			Name:      "enable",
-			Arguments: map[string]any{"action": action},
+			Arguments: map[string]any{"action": action, "scope": "project"},
 		},
 	}
 }
@@ -84,4 +84,39 @@ func TestEnableToolNilRepoRootDoesNotPanic(t *testing.T) {
 	res, err := h.enable(context.Background(), enableReq("enable"))
 	require.NoError(t, err)
 	assert.True(t, res.IsError, "a nil repo-root resolver is reported, not dereferenced")
+}
+
+func TestGateToolsReadsCurrentMarker(t *testing.T) {
+	root := t.TempDir()
+	var dispatched int
+	gate := GateTools(root)(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		dispatched++
+		return mcplib.NewToolResultText("ok"), nil
+	})
+	ctx := context.Background()
+	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: "list_messages"}}
+	res, err := gate(ctx, req)
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+	assert.Zero(t, dispatched)
+
+	for _, name := range []string{"enable", "status"} {
+		res, err := gate(ctx, mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: name}})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+	}
+	dir := filepath.Join(root, ".punt-labs", "beadle")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "enabled"), nil, 0o600))
+	res, err = gate(ctx, req)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Equal(t, 3, dispatched)
+
+	headless := GateTools("")(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		return mcplib.NewToolResultText("ok"), nil
+	})
+	res, err = headless(ctx, req)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
 }

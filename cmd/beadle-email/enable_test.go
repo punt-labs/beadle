@@ -165,15 +165,15 @@ func TestDisableLeavesDirectoryDormant(t *testing.T) {
 		"guide stays dormant, not erased")
 }
 
-func TestDisablePurgeRemovesDirectory(t *testing.T) {
+func TestDisableRejectsPurge(t *testing.T) {
 	root := t.TempDir()
 	existing := "# Team rules\n"
 	require.NoError(t, os.WriteFile(hostPath(root), []byte(existing), 0o644))
 	require.NoError(t, enableRepo(root))
-	require.NoError(t, disableRepo(root, true))
+	require.Error(t, disableRepo(root, true))
 
-	assert.Equal(t, existing, read(t, hostPath(root)), "user prose restored, import gone")
-	assert.False(t, exists(t, beadleDir(root)), "--purge removes the whole directory")
+	assert.Equal(t, existing+importLine+"\n", read(t, hostPath(root)))
+	assert.True(t, exists(t, beadleDir(root)), "purge cannot remove the directory")
 }
 
 func TestDisableRemovesEmptyCLAUDEMD(t *testing.T) {
