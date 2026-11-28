@@ -231,7 +231,8 @@ func TestPollerFollowsEnablementBetweenTicks(t *testing.T) {
 	beadleDir := filepath.Join(home, ".punt-labs", "beadle")
 	require.NoError(t, os.MkdirAll(beadleDir, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(beadleDir, "default-identity"), []byte("agent@test.com\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(beadleDir, "email.json"), []byte(`{"imap_user":"agent@test.com","poll_interval":"1m"}`), 0o600))
+	configPath := filepath.Join(beadleDir, "email.json")
+	require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"1m"}`), 0o600))
 	resolver := identity.NewResolver(t.TempDir(), beadleDir, t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
 		var enabled atomic.Bool
@@ -252,10 +253,24 @@ func TestPollerFollowsEnablementBetweenTicks(t *testing.T) {
 		synctest.Wait()
 		assert.EqualValues(t, 1, dialer.calls.Load(), "a disabled checkout must not dial on a scheduled tick")
 
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"2m"}`), 0o600))
+		enabled.Store(true)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "re-enabling resumes the existing poller")
+		assert.Equal(t, "2m", p.Status().Interval)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		assert.EqualValues(t, 2, dialer.calls.Load(), "the old one-minute cadence is no longer used")
+
+		enabled.Store(false)
+		require.NoError(t, os.WriteFile(configPath, []byte(`{"imap_user":"agent@test.com","poll_interval":"n"}`), 0o600))
 		enabled.Store(true)
 		time.Sleep(time.Minute)
 		synctest.Wait()
-		assert.EqualValues(t, 2, dialer.calls.Load(), "re-enabling resumes the existing poller")
+		assert.EqualValues(t, 2, dialer.calls.Load(), "a config changed to n must not dial, even between ticks")
+		assert.Equal(t, "n", p.Status().Interval)
+		assert.False(t, p.Status().Active)
 	})
 }
 

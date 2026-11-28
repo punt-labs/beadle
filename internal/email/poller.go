@@ -163,7 +163,6 @@ func (p *Poller) loadInterval() (time.Duration, error) {
 		if cfg.PollInterval != "" && cfg.PollInterval != "n" {
 			return 0, fmt.Errorf("invalid poll_interval %q in config (valid: %s, n=disable)", cfg.PollInterval, PollIntervalList())
 		}
-		return 0, nil
 	}
 	p.mu.Lock()
 	p.interval = d
@@ -264,6 +263,25 @@ func (p *Poller) loop(stop chan struct{}, interval time.Duration) {
 		case <-stop:
 			return
 		case <-ticker.C:
+			if p.canPoll != nil {
+				paused := !p.enabled()
+				if paused && !p.waitForEnablement(stop) {
+					return
+				}
+				next, err := p.loadInterval()
+				if err != nil {
+					p.recordFailure(err.Error())
+					p.logger.Warn("poller: reload interval", "error", logging.Escape(err.Error()))
+					continue
+				}
+				if next == 0 {
+					return
+				}
+				if paused || next != interval {
+					interval = next
+					ticker.Reset(interval)
+				}
+			}
 			p.poll()
 		}
 	}
