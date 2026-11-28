@@ -56,12 +56,12 @@ present but did not check out.
 ## Inbox behavior and polling
 
 The daemon can poll the mailbox on an interval and act on signed
-instructions. When polling is enabled:
+instructions. In an enabled checkout, the MCP server offers these tools
+even if no polling interval has been set:
 
 - `get_poll_status` — report whether polling is on and when it last checked.
-- `set_poll_interval` — change how often the mailbox is checked.
-
-These two tools appear only when polling is configured for the identity.
+- `set_poll_interval` — start polling, change how often the mailbox is
+  checked, or stop polling with `n`.
 
 ## Gotchas
 
