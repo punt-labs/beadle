@@ -2,6 +2,7 @@ package enable
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -18,6 +19,31 @@ func gitRepo(t *testing.T) string {
 	require.NoError(t, err)
 	t.Setenv("HOME", t.TempDir())
 	return root
+}
+
+func TestSessionStartReportsMissingBinaryOnlyWhenEnabled(t *testing.T) {
+	root := gitRepo(t)
+	bin := t.TempDir()
+	for _, name := range []string{"dirname", "git"} {
+		path, err := exec.LookPath(name)
+		require.NoError(t, err)
+		require.NoError(t, os.Symlink(path, filepath.Join(bin, name)))
+	}
+	t.Setenv("CLAUDE_PROJECT_DIR", root)
+
+	runHook := func() string {
+		cmd := exec.Command("bash", "../../plugin/hooks/session-start.sh")
+		cmd.Env = append(cmd.Environ(), "PATH="+bin)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return string(out)
+	}
+	assert.Empty(t, runHook())
+
+	require.NoError(t, Apply(root, "enable", Options{Scope: "project"}, nil))
+	assert.JSONEq(t, `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Beadle plugin setup: beadle-email binary not found on PATH."}}`, runHook())
+	require.NoError(t, Apply(root, "disable", Options{}, nil))
+	assert.Empty(t, runHook())
 }
 
 func TestLocalEnableNeedsNoTrackedIgnoreBaseline(t *testing.T) {

@@ -11,6 +11,5 @@ beadle_repo_enabled() {
   if beadle_regular_marker "$punt/beadle/opt-out" || beadle_regular_marker "$punt/local/beadle/disabled"; then
     return 1
   fi
-  beadle_regular_marker "$punt/beadle/enabled" || beadle_regular_marker "$punt/local/beadle/enabled" || return 1
-  command -v beadle-email >/dev/null 2>&1
+  beadle_regular_marker "$punt/beadle/enabled" || beadle_regular_marker "$punt/local/beadle/enabled"
 }

@@ -5,6 +5,10 @@ set -euo pipefail
 # shellcheck source=plugin/hooks/repo-enabled.sh
 source "$(dirname "${BASH_SOURCE[0]}")/repo-enabled.sh"
 beadle_repo_enabled || exit 0
+if ! command -v beadle-email >/dev/null 2>&1; then
+  echo '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Beadle plugin setup: beadle-email binary not found on PATH."}}'
+  exit 0
+fi
 
 # Claude Code sets CLAUDE_PLUGIN_ROOT for an installed plugin. When it is
 # absent — the script run by hand, or from a dev checkout — resolve the plugin
