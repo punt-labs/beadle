@@ -22,28 +22,49 @@ func gitRepo(t *testing.T) string {
 }
 
 func TestSessionStartReportsMissingBinaryOnlyWhenEnabled(t *testing.T) {
-	root := gitRepo(t)
 	bin := t.TempDir()
 	for _, name := range []string{"dirname", "git"} {
 		path, err := exec.LookPath(name)
 		require.NoError(t, err)
 		require.NoError(t, os.Symlink(path, filepath.Join(bin, name)))
 	}
-	t.Setenv("CLAUDE_PROJECT_DIR", root)
 
-	runHook := func() string {
-		cmd := exec.Command("bash", "../../plugin/hooks/session-start.sh")
-		cmd.Env = append(cmd.Environ(), "PATH="+bin)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "%s", out)
-		return string(out)
+	tests := []struct {
+		name          string
+		projectOn     bool
+		localOverride bool
+		want          string
+	}{
+		{name: "fresh checkout stays quiet"},
+		{
+			name:      "enabled project reports missing binary",
+			projectOn: true,
+			want:      `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Beadle plugin setup: beadle-email binary not found on PATH."}}`,
+		},
+		{name: "personal override keeps enabled project quiet", projectOn: true, localOverride: true},
 	}
-	assert.Empty(t, runHook())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := gitRepo(t)
+			t.Setenv("CLAUDE_PROJECT_DIR", root)
+			if tt.projectOn {
+				require.NoError(t, Apply(root, "enable", Options{Scope: "project"}, nil))
+			}
+			if tt.localOverride {
+				require.NoError(t, Apply(root, "disable", Options{}, nil))
+			}
 
-	require.NoError(t, Apply(root, "enable", Options{Scope: "project"}, nil))
-	assert.JSONEq(t, `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Beadle plugin setup: beadle-email binary not found on PATH."}}`, runHook())
-	require.NoError(t, Apply(root, "disable", Options{}, nil))
-	assert.Empty(t, runHook())
+			cmd := exec.Command("bash", "../../plugin/hooks/session-start.sh")
+			cmd.Env = append(cmd.Environ(), "PATH="+bin)
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			if tt.want == "" {
+				assert.Empty(t, out)
+			} else {
+				assert.JSONEq(t, tt.want, string(out))
+			}
+		})
+	}
 }
 
 func TestLocalEnableNeedsNoTrackedIgnoreBaseline(t *testing.T) {
