@@ -13,11 +13,12 @@ explain the usage without calling a tool.
 
 Call beadle's `enable` MCP tool with `action` set to the verb and `scope` set
 to the selected scope. After a successful disable that reports Beadle is off,
-call `CronList` and `CronDelete` every job whose prompt is exactly `/inbox`.
-Match the exact `: /inbox` suffix in the listing, not argument-bearing prompts.
+call `CronList` and `CronDelete` every job whose prompt is exactly
+`/inbox --scheduled` or the legacy `/inbox`. Match only the exact
+`: /inbox --scheduled` or `: /inbox` suffix in the listing.
 If disable leaves Beadle on, leave the jobs alone. After a successful enable
 that reports a saved inbox polling interval, call `CronList`. If there is no
-exact `/inbox` job, call `CronCreate` with `prompt: "/inbox"`,
+job with either exact prompt, call `CronCreate` with `prompt: "/inbox --scheduled"`,
 `recurring: true`, `durable: true` and the cron expression for that interval:
 `1m` → `*/1 * * * *`, `2m` → `*/2 * * * *`, `3m` → `*/3 * * * *`,
 `5m` → `*/5 * * * *`, `10m` → `*/10 * * * *`, `15m` → `*/15 * * * *`,
