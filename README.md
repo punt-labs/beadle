@@ -226,7 +226,7 @@ The CLI does not check contact permissions; it acts with your authority.
 | `beadle-email contact remove <name>` | Remove a contact. |
 | `beadle-email contact find <query>` | Find contacts by name, email, or alias. |
 | `beadle-email identity` | Show the active identity (same as `identity show`). |
-| `beadle-email identity set <handle>` | Set the identity for the current repo. |
+| `beadle-email identity set <handle>` | Set the identity for the current repo. Run `beadle-email enable` in this checkout first. |
 | `beadle-email install` | Set up beadle-email once per machine. `--standalone` registers the MCP server without the plugin. |
 | `beadle-email uninstall` | Remove beadle-email. |
 | `beadle-email enable` | Turn on beadle in the current checkout. Use `--scope project` for shared enablement or `--refresh` to update the guide. |
