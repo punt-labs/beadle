@@ -78,7 +78,16 @@ func (h *handler) enable(_ context.Context, req mcplib.CallToolRequest) (*mcplib
 	if opts.Scope == "project" {
 		report.printf("Commit the project changes through a PR.\n")
 	}
-	return textResult(strings.Join(report.lines, "") + "Beadle is " + enable.Effective(root).String())
+	state := enable.Effective(root)
+	report.printf("Beadle is %s", state)
+	if act == actionEnable && state.Enabled && h.poller != nil {
+		if cfg, _, err := h.pollConfig(); err == nil {
+			if _, configured := cfg.PollDuration(); configured {
+				report.printf("\nSaved inbox polling interval: %s", cfg.PollInterval)
+			}
+		}
+	}
+	return textResult(strings.Join(report.lines, ""))
 }
 
 func statusTool() mcplib.Tool {

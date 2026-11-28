@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,9 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/punt-labs/beadle/internal/email"
+	"github.com/punt-labs/beadle/internal/testenv"
 )
 
 func enableReq(action string) mcplib.CallToolRequest {
@@ -68,6 +72,28 @@ func TestEnableToolRejectsBadAction(t *testing.T) {
 				"a rejected action writes nothing")
 		})
 	}
+}
+
+func TestEnableToolReportsSavedInboxIntervalWithoutRunningPoller(t *testing.T) {
+	env := testenv.New(t, "agent@example.com")
+	config := filepath.Join(env.IdentityDir(), "email.json")
+	require.NoError(t, os.WriteFile(config, []byte(`{"imap_user":"agent@example.com","poll_interval":"3m"}`), 0o600))
+	h := &handler{
+		resolver: env.Resolver,
+		repoRoot: func() (string, error) { return env.RepoDir, nil },
+		poller:   email.NewPoller(nil, env.Resolver, slog.Default(), nil),
+	}
+	res, err := h.enable(t.Context(), enableReq("enable"))
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	require.Len(t, res.Content, 1)
+	assert.Contains(t, res.Content[0].(mcplib.TextContent).Text, "Saved inbox polling interval: 3m")
+	assert.Empty(t, h.poller.Status().Interval, "the result must not depend on live poller state")
+
+	res, err = h.enable(t.Context(), enableReq("disable"))
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	assert.NotContains(t, res.Content[0].(mcplib.TextContent).Text, "Saved inbox polling interval:")
 }
 
 func TestEnableToolReportsRepoRootError(t *testing.T) {

@@ -128,25 +128,9 @@ func (h *handler) setPollInterval(_ context.Context, req mcplib.CallToolRequest)
 		), nil
 	}
 
-	// Persist to the default identity's config — the same path the poller
-	// reads on restart. We bypass session identity overrides because the
-	// poller always runs as the default identity.
-	id, err := h.resolver.Resolve()
+	cfg, configPath, err := h.pollConfig()
 	if err != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("resolve identity: %v", err)), nil
-	}
-	// Build the fallback path via the non-panicking paths.DataDir() rather
-	// than email.DefaultConfigPath() — DefaultConfigPath panics via
-	// paths.MustDataDir() on a HOME-resolution failure, and an MCP tool
-	// handler must return a clean error, never crash the server, on an
-	// environment failure.
-	dataDir, err := paths.DataDir()
-	if err != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("resolve data dir: %v", err)), nil
-	}
-	cfg, configPath, loadErr := email.LoadIdentityConfig(id, filepath.Join(dataDir, "email.json"))
-	if loadErr != nil {
-		return mcplib.NewToolResultError(fmt.Sprintf("load config: %v", loadErr)), nil
+		return mcplib.NewToolResultError(err.Error()), nil
 	}
 	cfg.PollInterval = interval
 	if saveErr := email.SaveConfig(configPath, cfg); saveErr != nil {
@@ -161,6 +145,23 @@ func (h *handler) setPollInterval(_ context.Context, req mcplib.CallToolRequest)
 		return textResult("polling disabled")
 	}
 	return textResult(fmt.Sprintf("polling set to %s", interval))
+}
+
+func (h *handler) pollConfig() (*email.Config, string, error) {
+	// The poller runs as the default identity, not the session override.
+	id, err := h.resolver.Resolve()
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve identity: %w", err)
+	}
+	dataDir, err := paths.DataDir()
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve data dir: %w", err)
+	}
+	cfg, configPath, err := email.LoadIdentityConfig(id, filepath.Join(dataDir, "email.json"))
+	if err != nil {
+		return nil, "", fmt.Errorf("load config: %w", err)
+	}
+	return cfg, configPath, nil
 }
 
 func (h *handler) getPollStatus(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
