@@ -235,7 +235,7 @@ func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var legacy []string
+	var legacy, recorded []string
 	if !q.local && q.rules == nil {
 		record, err := readConfined(c, grantedName)
 		if err != nil {
@@ -243,6 +243,7 @@ func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
 		}
 		var granted []string
 		if len(record) > 0 && json.Unmarshal(record, &granted) == nil {
+			recorded = granted
 			for _, rule := range Legacy {
 				if slices.Contains(granted, rule) {
 					legacy = append(legacy, rule)
@@ -255,20 +256,23 @@ func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
 	case q.add:
 		rules = Rules
 	case rules == nil:
-		rules = slices.Concat(Rules, legacy)
+		rules = Rules
 	}
 
 	var retired []string
 	if q.add && len(legacy) > 0 {
 		var stripped []byte
-		if retired, stripped, err = plan(data, false, legacy); err != nil {
+		if retired, stripped, err = plan(data, false, legacy, nil); err != nil {
 			return nil, nil, handEdit(err)
 		}
 		if len(retired) > 0 {
 			data = stripped
 		}
 	}
-	changed, out, err := plan(data, q.add, rules)
+	if q.add {
+		recorded = nil
+	}
+	changed, out, err := plan(data, q.add, rules, recorded)
 	if err != nil {
 		return nil, nil, handEdit(err)
 	}
@@ -283,7 +287,7 @@ func transact(c *os.Root, q request) (changed, unrecorded []string, err error) {
 			return nil, nil, err
 		}
 	}
-	if !q.local && q.rules == nil {
+	if !q.local && !q.add && q.rules == nil {
 		if err := c.Remove(grantedName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, nil, fmt.Errorf("removing obsolete %s: %w", grantedName, err)
 		}
@@ -309,7 +313,7 @@ type member struct {
 // file contents; with nothing to change it returns no contents. Only
 // permissions.allow is rebuilt: every other key and value passes through as the
 // raw bytes read, so ordering, number precision and escaping are preserved.
-func plan(data []byte, add bool, rules []string) ([]string, []byte, error) {
+func plan(data []byte, add bool, rules, recorded []string) ([]string, []byte, error) {
 	top := []member{}
 	if data != nil {
 		if !utf8.Valid(data) {
@@ -333,6 +337,7 @@ func plan(data []byte, add bool, rules []string) ([]string, []byte, error) {
 	var changed []string
 	for _, tier := range tiers {
 		owned := slices.DeleteFunc(slices.Clone(rules), func(r string) bool { return tierOf(r) != tier })
+		owned = append(owned, recorded...)
 		var tierChanged []string
 		if perms, tierChanged, err = editTier(perms, tier, add, owned); err != nil {
 			return nil, nil, err

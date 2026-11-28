@@ -409,6 +409,22 @@ func TestRevokeRemovesRecordedRuleRetiredFromRules(t *testing.T) {
 	assert.Equal(t, asAny("Read"), allowList(t, root))
 }
 
+func TestGrantKeepsRecordUntilRevokeRemovesRetiredRules(t *testing.T) {
+	root := t.TempDir()
+	writeSettings(t, root, `{"permissions":{"allow":["Skill(inbox)","mcp__beadle-email__*","Skill(mail)"],"ask":["mcp__beadle-email__send_email","Read"]}}`)
+	record := filepath.Join(root, ".claude", grantedName)
+	require.NoError(t, os.WriteFile(record, []byte(`["Skill(inbox)","mcp__beadle-email__*","mcp__beadle-email__send_email"]`), 0o600))
+	_, err := Grant(root)
+	require.NoError(t, err)
+	assert.FileExists(t, record)
+	removed, _, err := Revoke(root)
+	require.NoError(t, err)
+	assert.Subset(t, removed, []string{"Skill(inbox)", "mcp__beadle-email__*", "mcp__beadle-email__send_email"})
+	assert.Equal(t, asAny("Skill(mail)"), allowList(t, root))
+	assert.Equal(t, asAny("Read"), tierList(t, root, "ask"))
+	assert.NoFileExists(t, record)
+}
+
 func TestGrantStripsLegacyFlagRules(t *testing.T) {
 	root := t.TempDir()
 	writeSettings(t, root, `{"permissions":{"ask":["Bash(ls:*)","Bash(beadle-email -*)","Bash(beadle-email contact -*)"]}}`)
