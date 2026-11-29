@@ -35,11 +35,11 @@ adds a noun-verb naming assessment against
 | Set repo identity | — | `identity set` | — | CLI only, persistent config |
 | Poll status | `get_poll_status` | — | — | MCP only; present only when polling is configured |
 | Set poll interval | `set_poll_interval` | — | — | MCP only; present only when polling is configured |
-| Enable in repo | `enable` | `enable` | — | Deposits guide + marker; MCP tool mirrors the CLI verb |
-| Disable in repo | — | `disable` | — | CLI only |
+| Enable in repo | `enable action=enable` | `enable` | `/beadle enable` | Same local or project enablement |
+| Disable in repo | `enable action=disable` | `disable` | `/beadle disable` | Same local or project disablement |
 | Health check | — | `doctor` | — | CLI only |
 | WebSocket health | — | `health` | — | CLI only |
-| Status summary | — | `status` | — | CLI only |
+| Status summary | `status` | `status` | — | Both report repository enablement |
 | Version | — | `version` | — | CLI only |
 | Start MCP server | — | `serve` | — | CLI only |
 | Install/uninstall | — | `install` / `uninstall` | — | CLI only |
@@ -80,11 +80,11 @@ tier from noun-first, as they name a machine-level action, not a domain noun.
 
 | Gap | Why it's fine |
 |-----|--------------|
-| `doctor`, `status`, `health`, `version`, `serve` CLI-only | Admin/diagnostic — terminal tools, not conversational |
+| `doctor`, `health`, `version`, `serve` CLI-only | Admin/diagnostic — terminal tools, not conversational |
 | `identity set` CLI-only | Writes persistent config — setup step, not session action |
 | `/inbox` has no single CLI equivalent | `/inbox` is a workflow (read → triage → archive → reply); CLI has the primitives |
 | `/mail` and `/send` no CLI parity concern | Conversational wrappers over the `send` primitive |
-| `install`/`uninstall`/`enable`/`disable` CLI-only (enable also MCP) | Setup operations, not normal-operation actions |
+| `install`/`uninstall` CLI-only | Machine setup, not repository enablement |
 | `batch_move_messages`, `batch_mark_messages` MCP only | Batch variants for the conversational surface; CLI scripts loop the singular verb |
 | `get_poll_status`, `set_poll_interval` MCP only, conditional | Appear only when polling is configured for the identity |
 

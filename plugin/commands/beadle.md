@@ -1,42 +1,30 @@
 ---
-description: "Enable or disable beadle guidance in this repo"
-argument-hint: "enable | disable"
-allowed-tools: ["mcp__plugin_beadle_email__enable", "mcp__plugin_beadle-dev_email__enable"]
+description: "Enable or disable beadle in this repo"
+argument-hint: "enable | disable [local | project]"
+allowed-tools: ["mcp__plugin_beadle_email__enable", "mcp__plugin_beadle-dev_email__enable", "CronList", "CronCreate", "CronDelete"]
 ---
 <!-- markdownlint-disable MD041 -->
 
-## Input
-
 Arguments: $ARGUMENTS
 
-## Task
+Accept exactly one verb (`enable` or `disable`), optionally followed by a
+scope (`local` or `project`). Default to `local`. For any other arguments,
+explain the usage without calling a tool.
 
-Turn beadle's CLAUDE.md guidance composition on or off in the current repo. This
-is the Claude Code door to the same `enable` / `disable` verbs the `beadle-email`
-CLI exposes; both write the identical `.punt-labs/beadle/enabled` marker.
-
-### Parse the argument
-
-The argument is exactly one verb:
-
-- `enable` — deposit the beadle user guide into `.punt-labs/beadle/`, mark the
-  repo enabled, and add the `@.punt-labs/beadle/CLAUDE.md` import to the repo
-  `CLAUDE.md`. Idempotent — re-running is the upgrade path.
-- `disable` — remove that import and the enabled marker, leaving
-  `.punt-labs/beadle/` dormant.
-
-If the argument is anything else (or missing), do not call the tool. Report that
-the command takes exactly `enable` or `disable`.
-
-### Run it
-
-Call the `enable` tool with `action` set to the verb (`enable` or `disable`).
-The tool writes working-tree files only — it does not run git.
-
-### After
-
-Report the tool's result verbatim. Remind the user to commit the change
-(`.punt-labs/beadle/`, the `CLAUDE.md` import line, and the
-`.claude/settings.json` permission change, and the
-`.claude/.beadle-granted.json` record beside it) through a PR — enablement
-is per-repo policy that lands through review, not a tool side effect.
+Call beadle's `enable` MCP tool with `action` set to the verb and `scope` set
+to the selected scope. After a successful disable that reports Beadle is off,
+call `CronList` and `CronDelete` every job whose prompt is exactly
+`/inbox --scheduled` or the legacy `/inbox`. Match the entire prompt field,
+not a suffix; for text rows, read the full text after the first colon and space
+that separate the job ID and schedule from the prompt. Skip any job whose full
+prompt is not shown.
+If disable leaves Beadle on, leave the jobs alone. After a successful enable
+that reports a saved inbox polling interval, call `CronList`. If there is no
+job with either exact prompt, call `CronCreate` with `prompt: "/inbox --scheduled"`,
+`recurring: true`, `durable: true` and the cron expression for that interval:
+`1m` → `*/1 * * * *`, `2m` → `*/2 * * * *`, `3m` → `*/3 * * * *`,
+`5m` → `*/5 * * * *`, `10m` → `*/10 * * * *`, `15m` → `*/15 * * * *`,
+`30m` → `*/30 * * * *`, `1h` → `0 * * * *`, `2h` → `0 */2 * * *`.
+Leave jobs alone on errors or if enable reports no saved interval.
+Report the tool's result and any jobs created or deleted. For project scope, remind
+the user to commit the changes through a PR; local scope is not committed.

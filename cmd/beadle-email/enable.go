@@ -14,13 +14,14 @@ import (
 // and every tool the standard governs write byte-identical lines.
 const importLine = enable.ImportLine
 
-// disablePurge, when set, makes disable remove the whole .punt-labs/beadle/
-// directory rather than leaving it dormant.
-var disablePurge bool
+var enableOptions, disableOptions enable.Options
 
 func init() {
-	disableCmd.Flags().BoolVar(&disablePurge, "purge", false,
-		"Remove the whole .punt-labs/beadle/ directory, not just the enabled marker")
+	enableCmd.Flags().StringVar(&enableOptions.Scope, "scope", "local", "Scope: local or project")
+	enableCmd.Flags().BoolVar(&enableOptions.Refresh, "refresh", false, "Refresh the deposited guide")
+	enableCmd.Flags().BoolVar(&enableOptions.ClearOptOut, "clear-opt-out", false, "Lift the project opt-out")
+	disableCmd.Flags().StringVar(&disableOptions.Scope, "scope", "local", "Scope: local or project")
+	disableCmd.Flags().BoolVar(&disableOptions.OptOut, "opt-out", false, "Record a project-wide opt-out")
 }
 
 // progressf writes an enable/disable progress line to stderr unless --quiet is
@@ -42,30 +43,26 @@ func disableRepo(root string, p bool) error { return enable.Disable(root, p, pro
 
 var enableCmd = &cobra.Command{
 	Use:   "enable",
-	Short: "Enable beadle guidance in this repo",
-	Long: "Deposit the beadle user guide into .punt-labs/beadle/, mark the repo\n" +
-		"enabled, and add the @.punt-labs/beadle/CLAUDE.md import to the repo\n" +
-		"CLAUDE.md. Idempotent: re-running is the upgrade path.",
+	Short: "Enable beadle in this checkout (or for the project)",
+	Args:  cobra.NoArgs,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		root, err := enable.RepoRoot()
 		if err != nil {
 			return err
 		}
-		return enableRepo(root)
+		return enable.Apply(root, "enable", enableOptions, progressf)
 	},
 }
 
 var disableCmd = &cobra.Command{
 	Use:   "disable",
-	Short: "Disable beadle guidance in this repo",
-	Long: "Remove the @.punt-labs/beadle/CLAUDE.md import from the repo CLAUDE.md\n" +
-		"and delete the enabled marker, leaving .punt-labs/beadle/ dormant. Pass\n" +
-		"--purge to remove the whole directory.",
+	Short: "Disable beadle without deleting guidance or data",
+	Args:  cobra.NoArgs,
 	RunE: func(_ *cobra.Command, _ []string) error {
 		root, err := enable.RepoRoot()
 		if err != nil {
 			return err
 		}
-		return disableRepo(root, disablePurge)
+		return enable.Apply(root, "disable", disableOptions, progressf)
 	},
 }

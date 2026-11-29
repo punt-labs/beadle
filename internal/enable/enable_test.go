@@ -94,15 +94,15 @@ func TestDisableLeavesDirectoryDormant(t *testing.T) {
 		"guide stays dormant, not erased")
 }
 
-func TestDisablePurgeRemovesDirectory(t *testing.T) {
+func TestDisableRejectsPurge(t *testing.T) {
 	root := t.TempDir()
 	existing := "# Team rules\n"
 	require.NoError(t, os.WriteFile(hostPath(root), []byte(existing), 0o644))
 	require.NoError(t, Enable(root, nil))
-	require.NoError(t, Disable(root, true, nil))
+	require.Error(t, Disable(root, true, nil))
 
-	assert.Equal(t, existing, read(t, hostPath(root)), "user prose restored, import gone")
-	assert.False(t, exists(t, beadleDir(root)), "--purge removes the whole directory")
+	assert.Equal(t, existing+ImportLine+"\n", read(t, hostPath(root)))
+	assert.True(t, exists(t, beadleDir(root)), "purge cannot remove the directory")
 }
 
 func TestEnableDisableRoundTrip(t *testing.T) {
@@ -158,7 +158,7 @@ func TestOperationLockBelongsToTheCheckout(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Setenv("TMPDIR", filepath.Join(parent, "missing-second"))
-	require.NoError(t, Disable(root, true, nil))
+	require.NoError(t, Disable(root, false, nil))
 	disabledLock, err := os.Stat(lockPath)
 	require.NoError(t, err)
 	assert.True(t, os.SameFile(enabledLock, disabledLock))
@@ -296,7 +296,7 @@ func TestDisableKeepsRulesPresentBeforeEnable(t *testing.T) {
 	assert.Equal(t, []any{"Skill(beadle:mail)"}, allowRules(t, root))
 }
 
-func TestDisableWarnsOfBeadleRulesNoRecordExplains(t *testing.T) {
+func TestDisableRemovesOwnedRulesWithoutRecord(t *testing.T) {
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".claude"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".claude", "settings.json"),
@@ -306,7 +306,7 @@ func TestDisableWarnsOfBeadleRulesNoRecordExplains(t *testing.T) {
 	progress := func(format string, a ...any) { lines = append(lines, fmt.Sprintf(format, a...)) }
 	require.NoError(t, Disable(root, false, progress))
 
-	assert.Contains(t, strings.Join(lines, ""), "warning: left in .claude/settings.json")
+	assert.Contains(t, strings.Join(lines, ""), "removed from .claude/settings.json")
 	assert.Contains(t, strings.Join(lines, ""), "Skill(beadle:*)")
-	assert.Equal(t, []any{"Skill(beadle:*)"}, allowRules(t, root), "the rule is left in place")
+	assert.Empty(t, allowRules(t, root))
 }

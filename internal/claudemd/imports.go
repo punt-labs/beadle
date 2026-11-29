@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -76,7 +77,7 @@ func Register(path, importLine string) (bool, error) {
 		if _, open := fencedRanges(trimmedBodies(lines)); open >= 0 {
 			return ErrUnclosedFence
 		}
-		next := append(lines, appended(lines, importLine))
+		next := insertImport(lines, importLine)
 		if err := write(target, strings.Join(next, "")); err != nil {
 			return err
 		}
@@ -318,6 +319,34 @@ func appended(lines []string, importLine string) string {
 	return sep + importLine + eol
 }
 
+func insertImport(lines []string, importLine string) []string {
+	at, found := len(lines), false
+	scanTopLevel(lines, func(i int, body string) {
+		if found || !canonicalToolImport(body) {
+			return
+		}
+		if body > importLine {
+			at, found = i, true
+		} else {
+			at = i + 1
+		}
+	})
+	if at == len(lines) {
+		return append(lines, appended(lines, importLine))
+	}
+	return slices.Insert(lines, at, importLine+hostEOL(lines))
+}
+
+func canonicalToolImport(line string) bool {
+	name, ok := strings.CutPrefix(line, "@.punt-labs/")
+	if !ok {
+		return false
+	}
+	name = strings.TrimPrefix(name, "local/")
+	name, ok = strings.CutSuffix(name, "/CLAUDE.md")
+	return ok && name != "" && !strings.ContainsAny(name, "/\\ \t")
+}
+
 // hostEOL returns the file's existing EOL convention — the terminator of its
 // first terminated line — defaulting to "\n" for an empty or unterminated file.
 func hostEOL(lines []string) string {
@@ -414,6 +443,11 @@ func write(path, text string) error {
 	return nil
 }
 
+// ReplaceFile atomically replaces a tool-owned file, preserving its mode.
+func ReplaceFile(path, text string) error {
+	return write(path, text)
+}
+
 // removeTemp deletes an orphaned temp file, reporting a failure that is not a
 // missing file so the leftover is not silently ignored.
 func removeTemp(path string) error {
@@ -480,6 +514,11 @@ func withLock(path string, fn func(target string) error) error {
 
 // WithLock runs fn while holding the checkout's enable/disable lock (PLD-2).
 func WithLock(root string, fn func() error) (err error) {
+	return WithPreflightLock(root, nil, fn)
+}
+
+// WithPreflightLock runs a preflight before creating the private operation lock.
+func WithPreflightLock(root string, preflight, fn func() error) (err error) {
 	repo, err := os.OpenRoot(root)
 	if err != nil {
 		return fmt.Errorf("opening repo root %q: %w", root, err)
@@ -495,7 +534,14 @@ func WithLock(root string, fn func() error) (err error) {
 	}
 	// Keep the checkout inode locked too: git clean can unlink the ignored
 	// lock file while an operation still holds that file's inode.
-	return flock(checkout, func() error { return withOperationLock(repo, fn) })
+	return flock(checkout, func() error {
+		if preflight != nil {
+			if err := preflight(); err != nil {
+				return err
+			}
+		}
+		return withOperationLock(repo, fn)
+	})
 }
 
 func withOperationLock(repo *os.Root, fn func() error) error {

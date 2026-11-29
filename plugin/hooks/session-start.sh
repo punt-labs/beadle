@@ -2,6 +2,14 @@
 set -euo pipefail
 # SessionStart — deploy commands, first-run setup. Grants no permissions.
 
+# shellcheck source=plugin/hooks/repo-enabled.sh
+source "$(dirname "${BASH_SOURCE[0]}")/repo-enabled.sh"
+beadle_repo_enabled || exit 0
+if ! command -v beadle-email >/dev/null 2>&1; then
+  echo '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Beadle plugin setup: beadle-email binary not found on PATH."}}'
+  exit 0
+fi
+
 # Claude Code sets CLAUDE_PLUGIN_ROOT for an installed plugin. When it is
 # absent — the script run by hand, or from a dev checkout — resolve the plugin
 # root from the script's own location: this file lives at
@@ -87,11 +95,6 @@ fi
 # Permission rules are not set up here: SessionStart never edits a settings
 # file. `beadle-email enable` adds beadle's allow rules to the repo's
 # .claude/settings.json (punt-kit permissions.md §6).
-
-# ── First-run check: verify beadle-email binary is available ──────────
-if ! command -v beadle-email >/dev/null 2>&1; then
-  ACTIONS+=("beadle-email binary not found on PATH")
-fi
 
 # ── Notify Claude if anything was set up ──────────────────────────────
 if [[ ${#ACTIONS[@]} -gt 0 ]]; then

@@ -84,6 +84,7 @@ const (
 	ToolWhoami             Tool = "whoami"
 	ToolSwitchIdentity     Tool = "switch_identity"
 	ToolEnable             Tool = "enable"
+	ToolStatus             Tool = "status"
 	ToolSetPollInterval    Tool = "set_poll_interval"
 	ToolGetPollStatus      Tool = "get_poll_status"
 )
@@ -160,6 +161,7 @@ var schemas = []telemetry.Schema{
 			telemetry.EnumMember(ToolWhoami),
 			telemetry.EnumMember(ToolSwitchIdentity),
 			telemetry.EnumMember(ToolEnable),
+			telemetry.EnumMember(ToolStatus),
 			telemetry.EnumMember(ToolSetPollInterval),
 			telemetry.EnumMember(ToolGetPollStatus),
 		}},

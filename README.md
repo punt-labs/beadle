@@ -182,7 +182,8 @@ beadle-email vX.Y.Z is ready!
 | `remove_contact` | Remove a contact by name. |
 | `whoami` | Return the active identity (email, display name, ethos handle). |
 | `switch_identity` | Switch the active identity for this session. Pass an ethos handle or empty to reset. |
-| `enable` | Turn beadle's repo guidance on or off in this repo (`action`: `enable` or `disable`). Writes or removes the same files as the CLI `enable`/`disable`. |
+| `enable` | Toggle beadle in this repo (`action`: `enable` or `disable`; `scope`: `local` or `project`). Uses the same markers as the CLI. |
+| `status` | Report repository enablement and the marker deciding it. |
 | `set_poll_interval` | Set automatic inbox polling interval (1m, 2m, 3m, 5m, 10m, 15m, 30m, 1h, 2h) or disable (`n`). |
 | `get_poll_status` | Return current polling configuration: interval, active state, last check time, unseen count. |
 
@@ -201,7 +202,10 @@ Available when installed as a Claude Code plugin.
 | `/mail` | Mail something to you or to a named recipient. |
 | `/send` | Send something by email. |
 | `/contacts` | Manage the address book (list, add with permissions, remove, find). |
-| `/beadle enable` / `/beadle disable` | Turn beadle's repo guidance on or off in this repo. Same as the CLI `enable` and `disable` below. |
+| `/beadle enable [local\|project]` / `/beadle disable [local\|project]` | Turn beadle on or off through its MCP server. Defaults to `local`. |
+
+In a fresh checkout, use the plugin command `/beadle:beadle enable` if the
+short `/beadle` alias has not been installed yet.
 
 ### CLI
 
@@ -222,11 +226,11 @@ The CLI does not check contact permissions; it acts with your authority.
 | `beadle-email contact remove <name>` | Remove a contact. |
 | `beadle-email contact find <query>` | Find contacts by name, email, or alias. |
 | `beadle-email identity` | Show the active identity (same as `identity show`). |
-| `beadle-email identity set <handle>` | Set the identity for the current repo. |
+| `beadle-email identity set <handle>` | Set the identity for the current repo. Run `beadle-email enable` in this checkout first. |
 | `beadle-email install` | Set up beadle-email once per machine. `--standalone` registers the MCP server without the plugin. |
 | `beadle-email uninstall` | Remove beadle-email. |
-| `beadle-email enable` | Turn on beadle's repo guidance in the current repo. |
-| `beadle-email disable` | Turn it off. `--purge` also deletes `.punt-labs/beadle/`. |
+| `beadle-email enable` | Turn on beadle in the current checkout. Use `--scope project` for shared enablement or `--refresh` to update the guide. |
+| `beadle-email disable` | Turn it off in this checkout. Use `--scope project` to withdraw shared enablement. Guide and configuration stay in place. |
 | `beadle-email serve` | Start the MCP server on stdio. `--transport ws --port N` serves over WebSocket instead (default port 8420). |
 | `beadle-email health` | Check that a WebSocket server answers on `--port` (default 8420). |
 | `beadle-email doctor` | Check installation health. |
@@ -238,14 +242,25 @@ different `email.json`. Global flags `--json` (`-j`), `--verbose` (`-v`), and
 `--quiet` (`-q`) work with every command except `install`, `uninstall`, and
 `version`.
 
-**Repo guidance.** Run `enable` inside a repo to write beadle's agent guide to
-`.punt-labs/beadle/CLAUDE.md`, write an `enabled` marker, add the line
-`@.punt-labs/beadle/CLAUDE.md` to the repo's `CLAUDE.md`, and add beadle's
-permission rules to `.claude/settings.json`. An agent working in that repo then
-reads the guide. `disable` removes the line, the marker, and the permission
-rules, and leaves the guide in place. Commit the result through a pull request.
-Enable and disable keep their private operation lock under
-`.punt-labs/local/beadle/` and ignore it even in repos without a root ignore rule.
+**Repo enablement.** By default, `enable` writes the guide and marker under
+`.punt-labs/local/beadle/`, imports the guide from `CLAUDE.local.md`, and grants
+beadle's rules in `.claude/settings.local.json`. If the repo lacks the ignore
+baseline, beadle adds missing rules to Git's local exclude file; it does not
+change a tracked file.
+
+With `--scope project`, the guide and marker live under `.punt-labs/beadle/`,
+the import lives in `CLAUDE.md`, and the grants are in `.claude/settings.json`.
+Commit project changes through a pull request. In either scope, `disable`
+withdraws that scope's marker, import and grants, but leaves the guide and data.
+Personal disable overrides shared runtime enablement without unloading the shared
+guide or changing shared grants. Use `disable --scope project --opt-out` to block
+enablement across the project; lift that with `enable --scope project --clear-opt-out`.
+Use `enable --refresh` to update a previously deposited guide.
+
+When off, the plugin's hooks, inbox polling and ordinary MCP tools are dormant
+in that checkout. A headless server running outside a checkout is not
+repo-scoped. Explicit email CLI commands still work. `status` and `doctor`
+report what decided the checkout's effective state.
 This follows the
 [Tool Enable/Disable standard](https://github.com/punt-labs/punt-kit/blob/main/standards/tool-enable-disable.md).
 

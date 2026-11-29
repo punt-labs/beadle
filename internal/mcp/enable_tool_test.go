@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,13 +10,16 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/punt-labs/beadle/internal/email"
+	"github.com/punt-labs/beadle/internal/testenv"
 )
 
 func enableReq(action string) mcplib.CallToolRequest {
 	return mcplib.CallToolRequest{
 		Params: mcplib.CallToolParams{
 			Name:      "enable",
-			Arguments: map[string]any{"action": action},
+			Arguments: map[string]any{"action": action, "scope": "project"},
 		},
 	}
 }
@@ -70,6 +74,28 @@ func TestEnableToolRejectsBadAction(t *testing.T) {
 	}
 }
 
+func TestEnableToolReportsSavedInboxIntervalWithoutRunningPoller(t *testing.T) {
+	env := testenv.New(t, "agent@example.com")
+	config := filepath.Join(env.IdentityDir(), "email.json")
+	require.NoError(t, os.WriteFile(config, []byte(`{"imap_user":"agent@example.com","poll_interval":"3m"}`), 0o600))
+	h := &handler{
+		resolver: env.Resolver,
+		repoRoot: func() (string, error) { return env.RepoDir, nil },
+		poller:   email.NewPoller(nil, env.Resolver, slog.Default(), nil),
+	}
+	res, err := h.enable(t.Context(), enableReq("enable"))
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	require.Len(t, res.Content, 1)
+	assert.Contains(t, res.Content[0].(mcplib.TextContent).Text, "Saved inbox polling interval: 3m")
+	assert.Empty(t, h.poller.Status().Interval, "the result must not depend on live poller state")
+
+	res, err = h.enable(t.Context(), enableReq("disable"))
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	assert.NotContains(t, res.Content[0].(mcplib.TextContent).Text, "Saved inbox polling interval:")
+}
+
 func TestEnableToolReportsRepoRootError(t *testing.T) {
 	h := &handler{repoRoot: func() (string, error) { return "", assert.AnError }}
 	res, err := h.enable(context.Background(), enableReq("enable"))
@@ -84,4 +110,58 @@ func TestEnableToolNilRepoRootDoesNotPanic(t *testing.T) {
 	res, err := h.enable(context.Background(), enableReq("enable"))
 	require.NoError(t, err)
 	assert.True(t, res.IsError, "a nil repo-root resolver is reported, not dereferenced")
+}
+
+func TestGateToolsReadsCurrentMarker(t *testing.T) {
+	root := t.TempDir()
+	var dispatched int
+	gate := GateTools(root)(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		dispatched++
+		return mcplib.NewToolResultText("ok"), nil
+	})
+	ctx := context.Background()
+	req := mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: "list_messages"}}
+	res, err := gate(ctx, req)
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+	assert.Zero(t, dispatched)
+
+	stop := mcplib.CallToolRequest{Params: mcplib.CallToolParams{
+		Name: "set_poll_interval", Arguments: map[string]any{"interval": "n"},
+	}}
+	res, err = gate(ctx, stop)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Contains(t, res.Content[0].(mcplib.TextContent).Text, "saved interval was not changed")
+	assert.Zero(t, dispatched, "the shared-config handler must not run while off")
+	start := mcplib.CallToolRequest{Params: mcplib.CallToolParams{
+		Name: "set_poll_interval", Arguments: map[string]any{"interval": "3m"},
+	}}
+	res, err = gate(ctx, start)
+	require.NoError(t, err)
+	assert.True(t, res.IsError)
+
+	for _, name := range []string{"enable", "status"} {
+		res, err := gate(ctx, mcplib.CallToolRequest{Params: mcplib.CallToolParams{Name: name}})
+		require.NoError(t, err)
+		assert.False(t, res.IsError)
+	}
+	dir := filepath.Join(root, ".punt-labs", "beadle")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "enabled"), nil, 0o600))
+	res, err = gate(ctx, req)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Equal(t, 3, dispatched)
+	res, err = gate(ctx, stop)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
+	assert.Equal(t, 4, dispatched, "stopping in an enabled checkout still updates the interval")
+
+	headless := GateTools("")(func(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		return mcplib.NewToolResultText("ok"), nil
+	})
+	res, err = headless(ctx, req)
+	require.NoError(t, err)
+	assert.False(t, res.IsError)
 }
