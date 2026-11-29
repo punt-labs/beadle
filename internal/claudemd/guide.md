@@ -61,8 +61,8 @@ instructions. In an enabled checkout, the MCP server offers these tools
 even if no polling interval has been set:
 
 - `get_poll_status` — report whether polling is on and when it last checked.
-- `set_poll_interval` — start polling, change how often the mailbox is
-  checked, or stop polling with `n`.
+- `set_poll_interval` — start, change, or stop (`n`) MCP inbox polling.
+  A running `beadle-daemon` keeps the interval it loaded at startup.
 
 ## Gotchas
 
