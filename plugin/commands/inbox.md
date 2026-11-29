@@ -21,6 +21,7 @@ First, check if the argument matches a **polling config** command:
   interval") → set polling interval
 - Exactly `n` → disable polling
 - Exactly `status` → show polling config
+- Exactly `--scheduled` → scheduled inbox check (see below)
 
 If none of the above match, treat the argument as a **filter** (existing behavior).
 
@@ -28,7 +29,7 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 
 1. Call `set_poll_interval` with the interval value. If it returns an error, report the error and
    stop — do not touch the cron job.
-2. Delete every existing `/inbox` auto-poll cron job (see "Managing the cron job" below). This must
+2. Delete every existing inbox auto-poll cron job (see "Managing the cron job" below). This must
    happen **before** creating the new job, so two back-to-back `/inbox 10m` calls leave exactly one
    cron job, not two.
 3. Create a new cron job:
@@ -38,7 +39,7 @@ If none of the above match, treat the argument as a **filter** (existing behavio
      cron: "*/10 * * * *",    // from the table below, matching the requested interval
      recurring: true,
      durable: true,           // persists across session restarts
-     prompt: "/inbox"
+     prompt: "/inbox --scheduled"
    )
    ```
 
@@ -52,10 +53,11 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 
 ### Disable polling (`n`)
 
-1. Call `set_poll_interval` with `interval: "n"`. If it returns an error, report the error and
-   stop — do not touch the cron job.
-2. Delete every existing `/inbox` auto-poll cron job (see "Managing the cron job" below).
-3. Confirm with the `set_poll_interval` response text.
+1. Call `set_poll_interval` with `interval: "n"`, even if Beadle is off in this checkout.
+   In an off checkout, this leaves the shared identity's saved interval unchanged.
+   If it returns an error, report the error but still remove the cron jobs below.
+2. Delete every existing inbox auto-poll cron job (see "Managing the cron job" below).
+3. Report the `set_poll_interval` response and any jobs deleted.
 
 ### Show status (`status`)
 
@@ -67,20 +69,38 @@ If none of the above match, treat the argument as a **filter** (existing behavio
 To delete existing auto-poll cron jobs:
 
 1. Call `CronList`.
-2. For every line whose prompt suffix is exactly `: /inbox` — that is, the text after the final
-   colon-space separator is the literal string `/inbox`, with no trailing space and no argument —
-   extract the job ID (the first whitespace-separated token on the line).
+2. Read each job's entire prompt. If `CronList` displays a text row, take all
+   text after the first colon and space that separate the job ID and schedule from the
+   prompt. Never split on a colon inside the prompt or match only a suffix.
+   Extract the job ID (the first whitespace-separated token on the row) only
+   if the whole prompt is exactly `/inbox --scheduled` or the legacy `/inbox`.
 3. Call `CronDelete` for each matching ID.
 
-Lines whose prompt is `/inbox <something>` (an argument-bearing invocation, not the bare auto-poll
-job) must not be deleted. Match on the exact `: /inbox` suffix only.
+Do not delete jobs with any other prompt, including `Reminder: /inbox --scheduled`,
+or jobs for which the full prompt is not shown.
+
+### Scheduled inbox check
+
+First call `get_poll_status` with `saved_interval: true`. If Beadle is off in
+this checkout or the saved interval is disabled, list and delete the exact
+`/inbox --scheduled` jobs using the whole-prompt rule above, then stop without processing
+mail. On any other status error, stop without deleting jobs or processing mail.
+Only if Beadle is on and a saved interval exists, run the inbox flow below,
+starting at step 1; do not create another job.
 
 ### No argument
 
-Before running the normal flow, call `get_poll_status` and `CronList`. If polling is configured
-(the returned interval is not `n` / not `disabled`) and no `CronList` job matches the cleanup rule
-above, recreate the cron job using the interval from `get_poll_status` and the cron expression
-table, with `durable: true`.
+Before running the normal flow, call `get_poll_status` with `saved_interval: true`, then
+call `CronList`. Legacy jobs invoke bare `/inbox` and cannot be distinguished from a
+manual invocation. If a legacy job exists and Beadle or its saved interval is off,
+delete only the exact legacy jobs and stop without processing mail. If a legacy job
+exists and the status call returns any other error, stop without deleting jobs or
+processing mail. With no legacy job, stop if Beadle is off; an off polling interval
+does not prevent a manual inbox check.
+
+If polling is configured and no job matches the cleanup rule above, recreate the
+job with the saved interval's cron expression, `prompt: "/inbox --scheduled"`,
+`recurring: true` and `durable: true`.
 
 This clause is only needed for users upgrading from a version where the cron was session-only and
 did not persist. With `durable: true`, the job is written to `.claude/scheduled_tasks.json` and

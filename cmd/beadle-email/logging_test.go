@@ -134,6 +134,10 @@ func TestLoggingEntrypoints(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, filepath.Join(binDir, "beadle-email"), "serve")
 		cmd.Dir = t.TempDir()
+		init := exec.CommandContext(ctx, "git", "init", "-q")
+		init.Dir = cmd.Dir
+		out, err := init.CombinedOutput()
+		require.NoError(t, err, "%s", out)
 		stdin, err := cmd.StdinPipe()
 		require.NoError(t, err)
 		stdout, err := cmd.StdoutPipe()
@@ -149,6 +153,15 @@ func TestLoggingEntrypoints(t *testing.T) {
 		assert.JSONEq(t, `"2.0"`, string(reply["jsonrpc"]))
 		assert.JSONEq(t, `1`, string(reply["id"]))
 
+		_, err = stdin.Write([]byte("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_messages\",\"arguments\":{}}}\n"))
+		require.NoError(t, err)
+		require.True(t, scanner.Scan())
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &reply))
+		assert.Contains(t, string(reply["result"]), "off (no enabled marker)")
+
+		marker := filepath.Join(cmd.Dir, ".punt-labs", "beadle", "enabled")
+		require.NoError(t, os.MkdirAll(filepath.Dir(marker), 0o750))
+		require.NoError(t, os.WriteFile(marker, nil, 0o600))
 		_, err = stdin.Write([]byte("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\",\"arguments\":{}}}\n"))
 		require.NoError(t, err)
 		require.True(t, scanner.Scan())

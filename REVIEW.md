@@ -77,6 +77,10 @@ the tool.
 beadle's own rules, written by `beadle-email enable`, are the one exception:
 this is the repository that owns them.
 
+Do not recommend changing normal beadle commands from allow to ask or deny.
+Enablement and startup should work without extra prompts; report concrete,
+reachable defects rather than proposing approval gates as a precaution.
+
 ## Also out of scope
 
 - Anything CI enforces: gofmt, gofumpt, goimports, go vet, staticcheck,

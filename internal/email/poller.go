@@ -72,6 +72,7 @@ type Poller struct {
 	dialer    Dialer
 
 	repoSlug func() string
+	canPoll  func() bool
 
 	mu          sync.Mutex
 	wg          sync.WaitGroup
@@ -86,6 +87,13 @@ type Poller struct {
 
 // PollerOption configures a Poller at construction.
 type PollerOption func(*Poller)
+
+// WithPollGate suppresses config and network access while the checkout is off.
+func WithPollGate(canPoll func() bool) PollerOption {
+	return func(p *Poller) { p.canPoll = canPoll }
+}
+
+func (p *Poller) enabled() bool { return p.canPoll == nil || p.canPoll() }
 
 // WithRepoScope sets how the poller resolves the repo slug it scopes the unread
 // count to. The default resolves the current git remote; a headless deployment
@@ -131,23 +139,36 @@ func NewPoller(onNewMail NewMailFunc, resolver *identity.Resolver, logger *slog.
 
 // Start reads the identity config and begins polling if poll_interval is set.
 func (p *Poller) Start() error {
+	if !p.enabled() {
+		p.startLoop()
+		return nil
+	}
+	d, err := p.loadInterval()
+	if err != nil {
+		return err
+	}
+	if d != 0 || p.canPoll != nil {
+		p.startLoop()
+	}
+	return nil
+}
+
+func (p *Poller) loadInterval() (time.Duration, error) {
 	cfg, err := p.loadConfig()
 	if err != nil {
-		return fmt.Errorf("poller: load config: %w", err)
+		return 0, fmt.Errorf("poller: load config: %w", err)
 	}
 	d, ok := cfg.PollDuration()
 	if !ok {
 		if cfg.PollInterval != "" && cfg.PollInterval != "n" {
-			return fmt.Errorf("invalid poll_interval %q in config (valid: %s, n=disable)", cfg.PollInterval, PollIntervalList())
+			return 0, fmt.Errorf("invalid poll_interval %q in config (valid: %s, n=disable)", cfg.PollInterval, PollIntervalList())
 		}
-		return nil // disabled, not an error
 	}
 	p.mu.Lock()
 	p.interval = d
 	p.raw = cfg.PollInterval
 	p.mu.Unlock()
-	p.startLoop()
-	return nil
+	return d, nil
 }
 
 // Stop signals the polling goroutine to exit and waits for it to finish.
@@ -176,6 +197,9 @@ func (p *Poller) SetInterval(interval string) error {
 		p.interval = 0
 		p.raw = interval
 		p.mu.Unlock()
+		if p.canPoll != nil {
+			p.startLoop()
+		}
 		return nil
 	}
 
@@ -194,7 +218,7 @@ func (p *Poller) Status() PollStatus {
 	defer p.mu.Unlock()
 	return PollStatus{
 		Interval:    p.raw,
-		Active:      p.stopCh != nil,
+		Active:      p.stopCh != nil && p.interval > 0 && p.enabled(),
 		LastCheck:   p.lastCheck,
 		Unseen:      p.lastSeen,
 		ConsecFails: p.consecFails,
@@ -219,6 +243,12 @@ func (p *Poller) startLoop() {
 }
 
 func (p *Poller) loop(stop chan struct{}, interval time.Duration) {
+	if interval == 0 {
+		interval = p.awaitInterval(stop)
+		if interval == 0 {
+			return
+		}
+	}
 	p.poll() // immediate first check
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -228,12 +258,67 @@ func (p *Poller) loop(stop chan struct{}, interval time.Duration) {
 		case <-stop:
 			return
 		case <-ticker.C:
+			if p.canPoll != nil {
+				var next time.Duration
+				if p.enabled() {
+					var err error
+					next, err = p.loadInterval()
+					if err != nil {
+						p.recordIntervalError(err)
+						continue
+					}
+				}
+				if next == 0 {
+					ticker.Stop()
+					next = p.awaitInterval(stop)
+					if next == 0 {
+						return
+					}
+					ticker.Reset(next)
+				} else if next != interval {
+					ticker.Reset(next)
+				}
+				interval = next
+			}
 			p.poll()
 		}
 	}
 }
 
+func (p *Poller) awaitInterval(stop chan struct{}) time.Duration {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	var lastError string
+	for {
+		if p.enabled() {
+			interval, err := p.loadInterval()
+			if err == nil {
+				if interval != 0 {
+					return interval
+				}
+				lastError = ""
+			} else if err.Error() != lastError {
+				lastError = err.Error()
+				p.recordIntervalError(err)
+			}
+		}
+		select {
+		case <-stop:
+			return 0
+		case <-ticker.C:
+		}
+	}
+}
+
+func (p *Poller) recordIntervalError(err error) {
+	p.recordFailure(err.Error())
+	p.logger.Warn("poller: reload interval", "error", logging.Escape(err.Error()))
+}
+
 func (p *Poller) poll() {
+	if !p.enabled() {
+		return
+	}
 	cfg, err := p.loadConfig()
 	if err != nil {
 		p.recordFailure(fmt.Sprintf("load config: %v", err))
@@ -263,6 +348,9 @@ func (p *Poller) poll() {
 		return
 	}
 
+	if !p.enabled() {
+		return
+	}
 	p.mu.Lock()
 	first := p.lastCheck.IsZero()
 	prev := p.lastSeen

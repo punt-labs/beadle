@@ -15,6 +15,7 @@ beadle is a Go module: beadle-email (CLI and MCP server for agent email over Pro
 Targets: darwin/arm64, darwin/amd64, linux/arm64, linux/amd64 as static binaries (CGO_ENABLED=0). Nothing else.
 Report every finding in this one pass; do not hold findings back for a later pass.
 Flag only defects reachable by a real caller of the changed code: logic errors, nil paths, security, API contract breaks, concurrency, resource leaks.
+Do not propose ask or deny rules for normal beadle commands, or approval gates for enablement or startup. Report concrete reachable defects without making ordinary use require additional approvals.
 Do not flag hypothetical environments (exotic env vars such as CDPATH or GIT_TRACE, control bytes in paths, tests run as root).
 Do not flag what CI enforces: gofmt -s, gofumpt, goimports, go vet, staticcheck, golangci-lint (errcheck, gosec, revive, misspell, bodyclose, errorlint), govulncheck, shellcheck, markdownlint, go test -race.
 Do not flag lines the PR did not change.
