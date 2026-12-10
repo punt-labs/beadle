@@ -1,0 +1,32 @@
+mission_id: m-2026-08-30-034
+status: abandoned
+type: implement
+created_at: "2026-08-30T17:56:55Z"
+updated_at: "2026-08-30T17:56:55Z"
+closed_at: "2026-08-30T17:56:55Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: mdm
+    pinned_at: "2026-08-30T17:56:55Z"
+    hash: a532fcdb152c76185524a96d4ff9a1860ed24808a9e998bfb0a949ebb732c173
+inputs:
+    trigger:
+        type: email
+        message_id: regression-8gt
+        from: '[redacted-email]'
+        subject: beadle-8gt regression test
+write_set:
+    - internal/daemon/testdata/mission-regression-fixture-8gt.txt
+success_criteria:
+    - Deploy to production
+budget:
+    rounds: 1
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |-
+    stage args: env=prod
+    pipeline output: {"prior":"output"}

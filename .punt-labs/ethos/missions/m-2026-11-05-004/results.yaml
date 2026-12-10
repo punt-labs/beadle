@@ -1,0 +1,61 @@
+results:
+    - mission: m-2026-11-05-004
+      round: 1
+      created_at: "2026-11-05T15:20:52Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: internal/permissions/permissions.go
+          added: 550
+          removed: 0
+        - path: internal/permissions/permissions_test.go
+          added: 281
+          removed: 0
+        - path: internal/enable/enable.go
+          added: 40
+          removed: 6
+        - path: internal/enable/enable_test.go
+          added: 78
+          removed: 0
+        - path: internal/mcp/enable_tool.go
+          added: 28
+          removed: 6
+        - path: plugin/commands/beadle.md
+          added: 2
+          removed: 1
+        - path: CHANGELOG.md
+          added: 22
+          removed: 0
+      evidence:
+        - name: make check, output in .tmp/make-check-s5yx.txt (exit 0)
+          status: pass
+        - name: go test -race ./internal/permissions ./internal/enable
+          status: pass
+      open_questions:
+        - Added exported permissions.Remove and permissions.Preflight (needed for rollback and read-only preflight); new on-disk record .claude/.beadle-granted.json
+        - settings.json is now re-indented with 2 spaces on edit; unrelated values and key order are byte-preserved, but original whitespace is not
+        - Duplicate keys in permissions or top level are now refused
+      prose: |
+        Commits 19daec9 (permissions) and 7809f6c (enable, mcp, docs). Regression tests lead for symlink swap during lock wait, symlinked lock, large-int and key-order stability, revoke scope, grant-after-register rollback, and revoke-before-prune. Tests were written alongside the implementation in the same commit, not strictly red first.
+    - mission: m-2026-11-05-004
+      round: 2
+      created_at: "2026-11-05T15:25:44Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/permissions/permissions_test.go
+          added: 24
+          removed: 0
+        - path: plugin/commands/beadle.md
+          added: 2
+          removed: 1
+      evidence:
+        - name: make check, output in .tmp/make-check-s5yx-r2.txt (exit 0)
+          status: pass
+        - name: git check-ignore reports .claude/.beadle-granted.json un-ignored by the new exception
+          status: pass
+      prose: |
+        Commit b2fafe4. The record is un-ignored, named in the commit reminder, and a round-trip test copies only settings.json and the record to a fresh dir and asserts Revoke removes exactly the granted set. Remove-only-recorded logic unchanged.
+        Note: .gitignore was also changed (one line, commit b2fafe4) but is not in the contract write_set, so it is omitted from files_changed.

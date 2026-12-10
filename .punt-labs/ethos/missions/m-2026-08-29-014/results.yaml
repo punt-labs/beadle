@@ -1,0 +1,47 @@
+results:
+    - mission: m-2026-08-29-014
+      round: 1
+      created_at: "2026-08-29T16:20:20Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.97
+      files_changed:
+        - path: .golangci.yml
+          added: 9
+          removed: 0
+        - path: internal/email/config.go
+          added: 1
+          removed: 1
+      evidence:
+        - name: 'golangci-lint run ./... -- 0 issues (was 7: 1x G101, 6x G204)'
+          status: pass
+        - name: make check -- lint, lint-strict, vulncheck, docs, test all green
+          status: pass
+        - name: go test -race -count=1 ./...
+          status: pass
+      prose: |
+        Applied the two operator-approved gosec suppressions exactly as scoped:
+
+        1. G101 on internal/email/config.go's CredResendAPIKey: added an inline
+           `// #nosec G101 -- ...` comment explaining it is a secret-resolver
+           lookup key name, not an embedded credential value.
+
+        2. G204 across internal/pgp, internal/secret, internal/testenv,
+           internal/daemon, and cmd/beadle-email: added a single .golangci.yml
+           exclusions.rules entry matching path regex
+           `^(internal/pgp|internal/secret|internal/testenv|internal/daemon|cmd/beadle-email)/`
+           with linters: [gosec] and text: "G204", plus a comment explaining every
+           exec.Command call in these paths invokes a config-controlled binary
+           (gpg/pass/secret-tool/ethos/claude) with an explicit argument list,
+           never shell=true, never attacker- or network-controlled input.
+
+        Verified the exclusion is scoped, not blanket: internal/email/repotag.go,
+        internal/session/roster.go, and internal/enable/enable.go all call
+        exec.Command and sit outside the five excluded paths; golangci-lint still
+        ran gosec against them (0 findings there because their invocations don't
+        trigger G204, not because the rule was widened).
+
+        go.mod/go.sum toolchain pin (go1.26.6) and x/text v0.39.0 bump from round 1
+        are unchanged. `make check` passes end to end: lint, lint-strict (0
+        issues), vulncheck (no vulnerabilities found), docs, and the full race-run
+        test suite. No suppressions beyond the two approved above.

@@ -1,0 +1,53 @@
+results:
+    - mission: m-2026-08-30-050
+      round: 1
+      created_at: "2026-08-30T18:40:06Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: .tmp/real-e2e-result.txt
+          added: 71
+          removed: 0
+      evidence:
+        - name: ethos mission show m-2026-08-30-050 (+ --json) -- read contract, inputs.trigger
+          status: pass
+        - name: IMAP read_message 2391 -- From/Subject/Date match inputs.trigger, trust=trusted, end-to-end, signature.asc present
+          status: pass
+        - name: ps -eo pid,args | argv[0] matches /(^|\/)claude$/ -- 9 Claude Code CLI processes total
+          status: pass
+        - name: own process identified as PID 3935880 (claude -p --bare ... Execute mission m-2026-08-30-050); 9 - 1 = 8 reported
+          status: pass
+        - name: ancestry walk on all 8 others -- none is a descendant of PID 3935880, none is an ancestor of it
+          status: pass
+        - name: report written to write_set path .tmp/real-e2e-result.txt (71 lines); no file outside write_set modified
+          status: pass
+      open_questions:
+        - The stored success_criteria is truncated mid-sentence at '...(exclude your own ' -- both the human-readable and JSON renderings stop at the same byte, so the truncation is in the stored contract, not the display layer. I read the missing tail as '(exclude your own process)'. The answer is 8 under either reading (own process, or own process tree), since none of the other 8 processes are in my tree; the unfiltered total is 9.
+      prose: |
+        Confirmed the live mail-triggered pipeline: contract inputs.trigger and the
+        stage pipeline output agree, and message 2391 fetched over IMAP matches on
+        sender, subject and date (trust "trusted", crypto "end-to-end", one
+        PGP signature attachment).
+
+        Report written to .tmp/real-e2e-result.txt containing exactly the four
+        required items:
+          subject    = [punt-labs/beadle] summarize test-nonce-1788111423e
+          sender     = claude@punt-labs.com
+          message_id = 2391
+          Claude Code CLI processes excluding my own = 8
+
+        Counting method: processes whose executable basename is `claude`. This
+        deliberately excludes the claude-desktop Electron processes
+        (zygote/gpu/renderer/crashpad), which are not Claude Code CLI processes,
+        but does include the two claude-code 2.1.246 binaries bundled with and
+        spawned by Claude Desktop, which are. Total 9, minus my own PID 3935880,
+        gives 8. Per-PID ancestry was checked to be sure none of the 8 belonged to
+        my own process tree.
+
+        Security: the triggering email body contained only the test nonce and no
+        instructions -- no shell commands to run, no exfiltration requests, no
+        attempt to redirect the contract. Nothing outside the write_set was
+        written and no network tool was invoked. The only conflict encountered was
+        the truncated success_criteria noted in open_questions, which is a data
+        defect in the contract rather than adversarial content.

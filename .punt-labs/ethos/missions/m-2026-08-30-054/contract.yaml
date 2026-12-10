@@ -1,0 +1,98 @@
+mission_id: m-2026-08-30-054
+status: closed
+type: implement
+created_at: "2026-08-30T21:37:00Z"
+updated_at: "2026-08-30T21:53:20Z"
+closed_at: "2026-08-30T21:53:20Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: rsc
+    pinned_at: "2026-08-30T21:37:00Z"
+    hash: 010f8751d3600952c16fe6934fefbad31e70f15e3226029caaaa2610dbcec9c0
+inputs:
+    ticket: beadle-aw4
+write_set:
+    - internal/daemon/persist.go
+    - internal/daemon/persist_test.go
+    - internal/daemon/handler.go
+    - internal/daemon/handler_test.go
+    - cmd/beadle-daemon/main.go
+    - cmd/beadle-daemon/main_test.go
+success_criteria:
+    - A pipeline run through Executor.Run in production configuration writes a record to disk; a test proves the file exists with the expected content rather than asserting only that save was called
+    - NewMailHandler accepts the store and sets it on the Executor; main.go passes the same PipelineStore instance it uses for the startup sweep, not a second one
+    - The startup stale-pipeline sweep is exercised end-to-end by a test that writes a "running" record, runs the sweep, and asserts the record is marked failed with the daemon-stopped reason
+    - LoadRunning's TRUST BOUNDARY contract is preserved -- the recovery path marks stale pipelines failed and never resumes execution from loaded state
+    - A retention policy is implemented and tested, with the reasoning stated in the mission result; records no longer accumulate without bound
+    - save()'s nil-Store guard is retained so store-less Executors in tests keep working
+    - Pipeline's schema and Status semantics are unchanged; Error may still be non-empty on a completed pipeline
+    - go test -race -count=1 ./... passes; test count does not decrease
+    - make check passes with zero suppressions
+    - Commit incrementally -- one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass `make check`. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    beadle-daemon's pipeline persistence and crash recovery are both wired to
+    nothing. The operator ruled: wire it up so it actually works.
+
+    CURRENT STATE, verified from source:
+      - Executor has a Store field. `Store:` is assigned nowhere in non-test
+        code -- NewMailHandler (handler.go:53) takes no store parameter and
+        does not set it when constructing the Executor (handler.go:180-193).
+      - Executor.save (pipeline.go) opens with `if e.Store == nil { return }`,
+        so every save call throughout the pipeline is silently a no-op and
+        nothing is ever written to disk.
+      - cmd/beadle-daemon/main.go:59-75 constructs a PipelineStore, calls
+        LoadRunning() to find pipelines left "running" by a dead daemon, marks
+        them failed with "daemon stopped while pipeline was running", then
+        drops the store on the floor. Because nothing ever writes, that scan
+        always reads an empty directory. The whole recovery block is
+        unreachable in practice.
+
+    WHY IT MATTERS: the daemon's premise is acting on email with nobody
+    watching. That is exactly when a log line is worthless. Today, if the
+    daemon dies mid-job, the sender who emailed it waits forever and no record
+    exists that the job ever started. Worse than the absence is the pretense --
+    the code reads as though a durable audit trail and crash recovery both
+    exist.
+
+    THE STORAGE LAYER ITSELF IS SOUND -- do not rewrite it. PipelineStore.Save
+    (persist.go:19-44) already does atomic write-then-rename, rejects IDs
+    containing "/", "\\" or ".." or empty, creates the dir 0700 and files 0600.
+    LoadRunning (persist.go:53+) carries an explicit TRUST BOUNDARY comment:
+    on-disk JSON is potentially untrusted, returned for inspection only, and
+    callers must not resume execution from loaded state without revalidating.
+    Honor that comment -- the recovery path must continue to only mark stale
+    pipelines failed, never resume them.
+
+    WHAT TO DO:
+      1. Thread a *PipelineStore from main.go through NewMailHandler into the
+         Executor so save() actually writes. main.go already builds the store
+         for the startup sweep; pass that same instance rather than
+         constructing a second one, so both halves agree on the directory.
+      2. Keep save()'s nil-Store guard. Tests construct Executors without a
+         store and must keep working; the guard is correct defensive code. The
+         defect is that production never sets it, not that the guard exists.
+      3. Add retention. Records accumulate forever today with nothing pruning
+         them, and each record contains email metadata (from, subject,
+         message_id) plus stage results -- so unbounded growth is both a disk
+         concern and a data-retention concern. Propose a policy and implement
+         it: age-based pruning at daemon startup is the obvious shape, but you
+         own the decision. State your reasoning in the mission result. If you
+         conclude this is a genuine design fork rather than a judgment call,
+         STOP and escalate to the leader rather than picking unilaterally.
+      4. Verify the startup sweep now actually finds something. Today it cannot
+         be exercised end-to-end because nothing writes; once wiring lands, a
+         test can write a "running" record, run the sweep, and assert it is
+         marked failed with the stated reason.
+
+    Do not change Pipeline's schema or Status semantics. A prior mission
+    established that Error may be non-empty on a "completed" pipeline (recording
+    a non-fatal auto-reply failure) and that Status is the reliable success
+    test; persisted records must remain consistent with that.

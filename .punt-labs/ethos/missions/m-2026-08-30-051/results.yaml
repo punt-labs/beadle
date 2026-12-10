@@ -1,0 +1,202 @@
+results:
+    - mission: m-2026-08-30-051
+      round: 1
+      created_at: "2026-08-30T20:24:32Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: internal/daemon/mission.go
+          added: 6
+          removed: 3
+        - path: internal/daemon/pipeline.go
+          added: 12
+          removed: 11
+        - path: internal/daemon/pipeline_test.go
+          added: 150
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/daemon/...
+          status: pass
+        - name: make check
+          status: pass
+        - name: TestBuildStageContract_PromptUncappedMetadataCapped (beadle-bvo regression)
+          status: pass
+        - name: TestExecutor_AutoReplyInvalidArgsLogged (beadle-5k5 regression, auto-reply guard)
+          status: pass
+        - name: TestExecutor_FireElseInvalidArgsLogged (beadle-5k5 regression, fireElse ValidateArgs guard)
+          status: pass
+        - name: TestExecutor_FireElseRunnerNotRegisteredLogged (beadle-5k5 regression, fireElse runner-lookup guard)
+          status: pass
+      prose: |
+        Both defects fixed.
+
+        beadle-bvo (done by a prior agent on this mission, commit 9e00081,
+        verified not reworked): buildStageContract now escapes cmd.Prompt with
+        the uncapped escapeYAMLPipe instead of the 500-rune-capped
+        escapeYAMLValue. escapeYAMLPipe's doc comment in mission.go was updated
+        to describe its real role -- uncapped escaping for trusted,
+        potentially-long content -- rather than naming only pipe output.
+        message_id/from/subject remain capped via escapeYAMLValue, confirmed by
+        TestBuildStageContract_PromptUncappedMetadataCapped.
+
+        beadle-5k5 (this round): all three silent guard clauses in pipeline.go
+        now log a Warn via e.Logger carrying the pipeline ID and the underlying
+        error, matching the file's existing field conventions
+        ("pipeline", "error", ...):
+          - Run's auto-reply path (~line 179): ValidateArgs failure now takes
+            an explicit error branch ("auto-reply args invalid") instead of an
+            empty if-err-nil body; restructured as if/else-if/else so the
+            runner-lookup warn ("auto-reply runner not registered") and the
+            new args-invalid warn are siblings.
+          - fireElse's ValidateArgs guard (~line 375): now logs
+            "else reply args invalid" before returning.
+          - fireElse's runner-lookup guard (~line 379): now logs
+            "else reply runner not registered" before returning, matching the
+            auto-reply path's equivalent message.
+
+        Added testLoggerCapture() (a slog.Logger backed by a bytes.Buffer) and
+        three regression tests that assert each guard emits a log line
+        containing the pipeline ID and the expected error text
+        ("missing required arg" / the unregistered runner name). All three
+        failed against the pre-fix code for the right reason (empty log
+        buffer) before the fix was applied, confirmed by running them in
+        isolation first.
+
+        go test -race -count=1 ./... and make check both pass clean across the
+        whole module (golangci-lint, staticcheck, govulncheck, markdownlint,
+        shellcheck, full test suite). Test count increased by three
+        (TestExecutor_AutoReplyInvalidArgsLogged,
+        TestExecutor_FireElseInvalidArgsLogged,
+        TestExecutor_FireElseRunnerNotRegisteredLogged); no test removed.
+
+        Not touched: mission_test.go (no change needed there), and
+        .claude/agents/kwb.md (pre-existing unrelated modification, left
+        uncommitted per the mission instructions).
+    - mission: m-2026-08-30-051
+      round: 2
+      created_at: "2026-08-30T20:48:06Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: internal/daemon/mission.go
+          added: 6
+          removed: 4
+        - path: internal/daemon/pipeline.go
+          added: 9
+          removed: 3
+        - path: internal/daemon/pipeline_test.go
+          added: 102
+          removed: 12
+      evidence:
+        - name: go test -race -count=1 ./... (whole module)
+          status: pass
+        - name: make check (lint, staticcheck, golangci-lint, govulncheck, markdownlint, shellcheck, tests)
+          status: pass
+        - name: TestExecutor_ElseNoReplyCommandLogged (new, item 1 -- fireElse's third guard was still silent)
+          status: pass
+        - name: TestExecutor_AutoReplyFailureRecorded (new, item 3 -- record honesty on p.Error)
+          status: pass
+        - name: TestExecutor_AutoReplyInvalidArgsLogged (strengthened, items 2+4 -- Error level, per-line correlation)
+          status: pass
+        - name: TestExecutor_FireElseInvalidArgsLogged / TestExecutor_FireElseRunnerNotRegisteredLogged (strengthened, item 4 -- per-line correlation)
+          status: pass
+        - name: 'fidelity check: reverted production diff, all 5 above failed on their exact assertions, reapplied, all pass'
+          status: pass
+      prose: |
+        Round 2 closes every gap the round-1 evaluator and local review found
+        in the mission's own subject matter (beadle-bvo/beadle-5k5). All eight
+        items from the leader's round-2 instructions:
+
+        1. fireElse's third early return (`replyCmd, ok := e.Commands["reply"];
+           if !ok { return }`) was still silent -- the identical condition the
+           auto-reply path already logs, and the exact case fireElse's own doc
+           comment falsely claimed was covered. Now logs
+           "reply command not in registry, skipping else reply" with the
+           pipeline ID, matching the auto-reply path's message shape. New
+           regression test TestExecutor_ElseNoReplyCommandLogged proves it,
+           fidelity-checked.
+
+        2. pipeline.go's two auto-reply guards (invalid args, runner not
+           registered) moved from Warn to Error: a signed reply command's arg
+           shape and the runner registry are static between runs, so either
+           failure recurs on every future pipeline, forever -- that is Error,
+           not a transient Warn. Left fireElse's own three Warns untouched, per
+           the leader's instruction, since an Error for the same pipeline
+           already precedes them (line ~360's "pipeline failed, else handler").
+           Also left the auto-reply runner.Run failure warn alone: a send can
+           be genuinely transient (network blip), unlike a static
+           misconfiguration.
+
+        3. Grepped every consumer of Pipeline.Status before touching anything
+           (persist.go's LoadRunning is the only one, checking `== "running"`
+           only) -- confirmed adding a new terminal value or reusing p.Error
+           would not collide with anything, so did not escalate. When the
+           auto-reply runner.Run itself fails (as opposed to a guard rejecting
+           it beforehand), p.Error now records
+           "auto-reply failed: <err>" while p.Status stays "completed" -- the
+           minimal honest representation: the pipeline's own commands did
+           complete, but the record no longer requires counting
+           len(p.Results) against len(p.Commands)+1 to notice a lost reply.
+           New test TestExecutor_AutoReplyFailureRecorded.
+
+        4. Strengthened all three existing silent-guard regression tests, plus
+           the new one from item 1, with a new logLineContaining(t, buf,
+           substr) helper: it finds the single log line containing substr and
+           fails if there isn't exactly one, then the test asserts the pipeline
+           ID against THAT line specifically. The prior
+           assert.Contains(buf.String(), p.ID) was satisfied on its own by
+           fireElse's unconditional "pipeline failed" Error line -- it proved
+           nothing about correlation between the ID and the new diagnostic
+           message. Also added a level=ERROR assertion to
+           TestExecutor_AutoReplyInvalidArgsLogged to pin the item-2 log-level
+           change.
+
+        5. isolatedEthosEnv in pipeline_test.go now strips every ETHOS_*
+           variable from the exec'd environment, not just HOME and
+           ETHOS_REPO_ROOT. ETHOS_SESSION (present in the calling agent's own
+           process environment) was leaking through, giving the exec'd ethos
+           CLI a real session identifier while its backing storage was
+           redirected to scratch roots -- the same half-redirect the helper's
+           own doc comment already warned against for HOME/ETHOS_REPO_ROOT.
+           Doc comment updated to explain why.
+
+        6. Corrected the stale "passthrough: pipe unchanged, result logged
+           only" comment -- nothing is logged; the result is appended to
+           p.Results exactly like a process-mode stage's.
+
+        7. The marshal-pipe failure path (json.Marshal on the initial pipe map)
+           now calls e.fireElse(p) like every other failure branch in Run.
+           Near-unreachable in practice (marshaling map[string]string cannot
+           fail), so this closes a uniformity gap rather than a live bug --
+           "every Run failure notifies the sender" now holds by inspection,
+           not by exception.
+
+        8. escapeYAMLPipe's doc comment in mission.go no longer asserts
+           "authored by the recipe's GPG-signed command file" as a property of
+           the function/type. It now names cmd/beadle-daemon/main.go's
+           loadDaemonCommands as the actual enforcement point -- LoadCommands
+           accepts an empty ownerKeyID and skips verification wholesale in
+           that case (command.go:142), so the invariant belongs to the caller
+           that wires ownerKeyID in, not to this function.
+
+        Fidelity check: reverted internal/daemon/pipeline.go and mission.go to
+        their round-1 state (git stash), ran the five tests touched by this
+        round's fixes -- all five failed on their exact new/strengthened
+        assertions (empty log buffer, missing "level=ERROR", empty p.Error,
+        zero matching log lines). Restored the fixes; all five pass. go test
+        -race -count=1 ./... and make check both pass clean across the whole
+        module. Test count increased by two net new tests
+        (TestExecutor_AutoReplyFailureRecorded,
+        TestExecutor_ElseNoReplyCommandLogged); no test removed.
+
+        Two commits, each passing make check independently:
+        b220649 (mission.go doc-comment attribution, item 8) and b2b241e (all
+        remaining pipeline.go fixes plus every test change).
+
+        Out of scope, filed as beads per the leader's instruction, not
+        touched: beadle-aw4 (Executor.Store never assigned in non-test code)
+        and beadle-k1g (four silent-failure paths in runner.go). Did not
+        commit .claude/agents/kwb.md. golangci-lint reported 0 issues with no
+        worktree-artifact findings to ignore.

@@ -1,0 +1,26 @@
+mission_id: m-2026-08-30-013
+status: closed
+type: implement
+created_at: "2026-08-30T04:41:01Z"
+updated_at: "2026-08-30T05:31:15Z"
+closed_at: "2026-08-30T05:31:15Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T04:41:01Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-iru
+write_set:
+    - internal/daemon/signature.go
+    - internal/daemon/signature_test.go
+    - internal/pgp/expiry.go
+    - internal/pgp/expiry_test.go
+success_criteria:
+    - parseColonExpiry compares the pub/sub expiry timestamp against time.Now() (not just presence/non-zero) and returns an error for a key whose expiry date has already passed, with a real-gpg test (short-lived key e.g. seconds=3, sleep past expiry, verify) proving it,classifyStatusLines handles EXPKEYSIG and EXPSIG status lines explicitly (mapped to ReasonKeyExpired) rather than falling into the unrecognized-outcome default arm, with a real-gpg test reproducing gpg's actual EXPKEYSIG emission on an expired-key signature,one shared helper function decides whether a subprocess error represents an operational failure (process never ran to completion) versus an expected domain outcome (process ran and exited non-zero) and is used at every exec.Command call site in signature.go that currently does this inline (assertSingleOwnerKey, verifyDetachedSignature) plus the new call site classifying pgp.CheckKeyExpiry's returned error in VerifySignature,the shared helper treats *exec.ExitError as the only non-nil outcome that means the process ran to completion (an expected outcome to classify from output/parsed state) and every other non-nil error (including but not limited to *exec.Error from a PATH lookup failure and *fs.PathError from a permission-denied executable) as an unwrapped operational failure,a test proves the permission-denied case specifically (chmod a non-executable file, point gpgBinary at it, assert the result is an unwrapped operational error not a SignatureError) at each of the three call sites,VerifySignature's CheckKeyExpiry error handling uses the shared helper to distinguish a genuine key-expiry finding (ReasonKeyExpired) from an operational failure in the expiry-check subprocess (unwrapped error), with a test proving an operational failure during the expiry check is not misreported as ReasonKeyExpired,all existing tests continue to pass (go test -race -count=1 ./internal/daemon/... ./internal/pgp/...),make check passes with zero suppressions (run from the real repo root after removing any leftover .claude/worktrees/agent-*/ directories and clearing the golangci-lint cache if a spurious gosec finding appears)
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 3
+context: 'Full-diff pre-PR local review (code-reviewer + silent-failure-hunter, run independently and in parallel) both empirically discovered, via real gpg key-expiry experiments, that pgp.CheckKeyExpiry (internal/pgp/expiry.go) only checks that an expiry field is present and non-zero -- it never compares the timestamp against the current time, so a key whose expiry date has genuinely passed is not detected as expired. This directly contradicts VerifySignature''s own doc comment (''with a key that has not expired'') and this design''s stated intent (DES-034, docs/gpg-signature-verification.md). Separately, gpg emits EXPKEYSIG/EXPSIG status lines (confirmed via live gpg 2.4.4 experiments by both review agents) when verifying a signature made by an expired key -- classifyStatusLines has no case for these and they fall into the generic ''unrecognized outcome'' default arm, misreporting what should be ReasonKeyExpired as ReasonInvalid. Silent-failure-hunter additionally found that the exec.Error-only check already fixed twice in this file (m-2026-08-30-006 round 2, m-2026-08-30-008) is still incomplete: a gpg binary that exists but lacks execute permission produces *fs.PathError from cmd.Run(), not *exec.Error, so errors.As(err, &execErr) misses it and the operational failure is misclassified as a domain outcome at both existing call sites (assertSingleOwnerKey, verifyDetachedSignature), plus a newly-discovered third site (VerifySignature''s handling of CheckKeyExpiry''s returned error, which currently maps ANY CheckKeyExpiry error unconditionally to ReasonKeyExpired with no operational-failure carve-out at all). This is the third occurrence of the same defect class in this file across separate rounds -- per docs/WORKFLOW.md''s z-spec recurrence rule, the fix must be ONE shared, systematically correct and tested primitive applied everywhere this decision is made, not another point patch at just the newly-found site. This CheckKeyExpiry timestamp bug also affects the live, already-shipped outbound email-signing path (internal/pgp/sign.go''s two existing callers) -- fixing it is a real behavior change there, not just new-code hardening, and must be called out as such (the leader is separately updating CHANGELOG.md to reflect this).'

@@ -1,0 +1,105 @@
+results:
+    - mission: m-2026-08-31-006
+      round: 1
+      created_at: "2026-08-31T14:10:10Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: Makefile
+          added: 15
+          removed: 7
+        - path: cmd/beadle-daemon/init_cmd.go
+          added: 97
+          removed: 0
+        - path: cmd/beadle-daemon/init_cmd_test.go
+          added: 136
+          removed: 0
+        - path: cmd/beadle-daemon/sign_cmd.go
+          added: 144
+          removed: 0
+        - path: cmd/beadle-daemon/sign_cmd_test.go
+          added: 189
+          removed: 0
+        - path: cmd/beadle-daemon/verify_cmd.go
+          added: 121
+          removed: 0
+        - path: cmd/beadle-daemon/verify_cmd_test.go
+          added: 128
+          removed: 0
+        - path: examples/recipes/README.md
+          added: 100
+          removed: 0
+        - path: examples/recipes/docs-ask.yaml
+          added: 33
+          removed: 0
+        - path: examples/recipes/sysreport.yaml
+          added: 32
+          removed: 0
+        - path: internal/daemon/spawner_test.go
+          added: 76
+          removed: 0
+        - path: internal/daemon/templates.go
+          added: 28
+          removed: 4
+        - path: internal/daemon/templates_test.go
+          added: 55
+          removed: 1
+        - path: scripts/beadle-sysreport
+          added: 26
+          removed: 0
+      evidence:
+        - name: make check (shellcheck incl. scripts/beadle-sysreport via shebang discovery, go vet, staticcheck, golangci-lint 0 issues, govulncheck 0 vulnerabilities, markdownlint 0 errors, go test -race -count=1 ./... all green)
+          status: pass
+        - name: .bin/verify-recipe-path.sh run independently against this branch's build (make build-daemon at repo root) — 22 passed, 0 failed, 0 skipped, including verify accept/reject/unsigned and the passphrase-protected-key path
+          status: pass
+        - name: go test -race -count=1 ./cmd/beadle-daemon/... ./internal/daemon/... — full table incl. real-GPG round-trip, tamper detection, passphrase-protected key (failure message + BEADLE_GPG_PASSPHRASE happy path), http-vs-stdio byte-identical MCP config emission, envOverrides-never-logged
+          status: pass
+        - name: manual end-to-end walkthrough — init --fingerprint, verify (missing) on unsigned recipe, sign, verify again with no --signer resolving from daemon.json (good), second init refused without --force then succeeding with --force
+          status: pass
+      prose: |
+        Successor to m-2026-08-31-005, closed escalated for a write_set gap
+        (Makefile, verify_cmd.go, verify_cmd_test.go authorized in conversation
+        but never added to the immutable contract). No code changes were made
+        between the two missions -- this result covers the same, already-
+        reviewed work, now declared against a write_set that actually matches
+        git diff --name-only main..HEAD.
+
+        Delivered:
+        - beadle-daemon init: writes daemon.json from an ethos handle or literal
+          fingerprint via daemon.Config.ResolveOwnerKeyID, refuses to clobber
+          without --force, writes nothing when the owner config doesn't resolve.
+        - beadle-daemon sign: canonicalizes via daemon.CanonicalCommandBytes (the
+          same function VerifySignature uses, never reimplemented), signs via
+          the system keyring, calls VerifySignature on the result before writing
+          anything to disk. A passphrase-protected signing key with no stored
+          credential fails with a message naming the gpg-passphrase credential
+          and all three resolution paths (keychain, secrets file,
+          BEADLE_GPG_PASSPHRASE) -- never the passphrase itself. Verified with a
+          real protected key both ways: the failure message, and successful
+          signing once BEADLE_GPG_PASSPHRASE resolves it.
+        - beadle-daemon verify: resolves the authorizer key from daemon.json by
+          default (the same key beadle-daemon itself trusts), or an explicit
+          --signer. Reports good/missing/wrong-key/key-expired/invalid, exits
+          non-zero on anything but good.
+        - MCPServerConfig extended with Type/URL/Headers (all omitempty);
+          exact-JSON tests prove stdio entries emit byte-identical output and
+          an http entry (context7) emits only type/url/headers.
+        - context7 registered as an http MCP server; CONTEXT7_API_KEY reaches
+          the worker via the existing env_vars allowlist + resolveEnvVars +
+          Spawner.Run envOverrides mechanism, never written to a log line --
+          proven with a new regression test against a fake claude binary.
+        - examples/recipes/sysreport.yaml (cli runner) + docs-ask.yaml (claude
+          runner, context7, required question arg) + scripts/beadle-sysreport
+          (shellcheck-clean, disk free + CPU load as JSON) + README.md
+          documenting init/sign/verify end to end. Both recipes ship unsigned
+          on purpose.
+        - Makefile: SHELL_SCRIPTS now discovers scripts by shebang instead of
+          *.sh, so the extensionless scripts/beadle-sysreport (it must be named
+          exactly that once deployed, matching the recipe's binary: field) is
+          swept into lint-shell/make check. Verified via comm -3 that the only
+          change from the old glob is that one file.
+
+        Both independent harness runs (mine and the leader's) against the same
+        branch build report 22 passed, 0 failed, 0 skipped. make check is green
+        end to end. No open design questions remain.

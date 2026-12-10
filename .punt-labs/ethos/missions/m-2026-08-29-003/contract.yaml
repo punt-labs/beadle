@@ -1,0 +1,32 @@
+mission_id: m-2026-08-29-003
+status: escalated
+type: implement
+created_at: "2026-08-29T11:27:12Z"
+updated_at: "2026-08-29T12:32:43Z"
+closed_at: "2026-08-29T12:32:43Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T11:27:12Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - cmd/beadle-email/admin_cmd.go
+    - cmd/beadle-email/admin_cmd_test.go
+success_criteria:
+    - doctorCmd falls back to the identity-scoped email.json (paths.IdentityConfigPath(id.Email)) exactly the way statusCmd already does at admin_cmd.go ~L310-330, when identity resolution succeeds and the identity config file exists and loads
+    - 'when an explicit --config flag is passed, it is still honored (mirror statusCmd''s usedConfigPath precedence: explicit flag value is the fallback default, identity config wins only when it successfully loads)'
+    - doctor's reported config path (the doctorCheck 'config' Detail) reflects whichever path was actually used, same as status's usedConfigPath field
+    - 'a table-driven test in admin_cmd_test.go covers: identity config present and valid (used), identity config absent (falls back to flag/default path), identity resolution fails (falls back to flag/default path)'
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check, never more than 30 minutes of uncommitted work
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'beadle-8gq: beadle-email doctor (cmd/beadle-email/admin_cmd.go, doctorCmd.RunE, currently ~L153-289) reads config via ''cfg, err := email.LoadConfig(doctorConfig)'' where doctorConfig defaults to email.DefaultConfigPath() (the legacy root ~/.punt-labs/beadle/email.json). It never tries the per-identity path. statusCmd (same file, ~L299-330) already implements the correct fallback: resolve identity first, try paths.IdentityConfigPath(id.Email), use it if LoadConfig succeeds, otherwise fall back to the --config flag''s path (statusConfig), warning to stderr on a load error that isn''t os.ErrNotExist. doctorCmd already resolves identity earlier in the same function (resolver, id, idErr around L159-169) for its own ''identity'' check — reuse that same id/idErr rather than re-resolving. Port statusCmd''s fallback logic into doctorCmd, keeping the rest of doctorCmd''s checks (imap_password, resend_api_key, gpg, gpg_signing_key, gpg_passphrase, smtp) working exactly as they do today, just against whichever cfg/path was actually resolved.'

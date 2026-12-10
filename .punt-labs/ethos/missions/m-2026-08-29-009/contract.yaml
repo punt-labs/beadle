@@ -1,0 +1,36 @@
+mission_id: m-2026-08-29-009
+status: escalated
+type: implement
+created_at: "2026-08-29T13:34:20Z"
+updated_at: "2026-08-29T13:49:50Z"
+closed_at: "2026-08-29T13:49:50Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T13:34:20Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - cmd/beadle-email/install.go
+    - cmd/beadle-email/install_test.go
+    - cmd/beadle-email/email_cmd_test.go
+    - internal/mcp/poll_tools_test.go
+    - CHANGELOG.md
+success_criteria:
+    - 'install''s step 4 (cmd/beadle-email/install.go, around line 74-76: ''doctorConfig = configPath; return doctorCmd.RunE(doctorCmd, nil)'') makes doctorCmd''s -c/--config flag register as explicitly set (e.g. doctorCmd.Flags().Set("config", configPath), which sets Changed=true as a side effect), not just assign the backing package variable directly -- currently loadConfigForCmd''s cmd.Flags().Changed("config") gate sees Changed==false here (cobra never parsed doctorCmd''s flags, only installCmd''s), so doctor silently reports on the identity-scoped config instead of the configPath install just wrote and printed ''wrote %s'' for. This is the exact bug class this whole branch fixed for every user-facing -c invocation, just reached through install''s programmatic call instead of a CLI flag'
+    - a test in cmd/beadle-email/install_test.go proves install's doctor step reports on the config path install just wrote (construct a temp HOME, run installCmd or call its RunE / the relevant step directly, assert doctorConfig's Changed state or the resulting doctor config-check path equals the written configPath)
+    - TestFoldersCmd_ExplicitConfigFlagSkipsIdentityLookup (cmd/beadle-email/email_cmd_test.go) no longer dials a real network port -- it currently writes an explicit config with imap_host 127.0.0.1 and no port, which LoadConfig defaults to 1143 (Proton Bridge's real port), so the test's pass/fail depends on whatever IMAP server happens to be listening on the machine running the test. Point it at internal/testserver's in-process IMAP server (see internal/testserver/imap.go NewIMAPServer) so the test is hermetic, or otherwise pin the config to a port nothing is listening on and assert on a specific dial-refused error rather than the generic substring 'connect:' which is also satisfied by unrelated dial-stage failures like a missing password
+    - 'internal/mcp/poll_tools_test.go: TestServerInstructions_Exposed''s doc comment was accidentally left attached to TestSetPollInterval_DataDirFailureErrorsNotPanics when that test was inserted between them -- move the orphaned comment back down to document TestServerInstructions_Exposed, and give TestSetPollInterval_DataDirFailureErrorsNotPanics its own (it already has one, correctly placed, immediately above it -- just delete the duplicate/misplaced one above TestServerInstructions_Exposed... verify the actual current text before editing, do not guess)'
+    - if install's fix changes user-visible behavior (doctor after install now reports on the just-written config instead of an existing identity config, when both exist), add a one-line CHANGELOG note under the existing entry
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: Round 5 of beadle-8gq, same branch fix/doctor-identity-config-fallback. A fifth independent review confirmed the core dedup across the whole codebase is now complete and consistent (no remaining duplicate implementations, no remaining panic-risk on any server/daemon/handler path, -c/--config honored consistently across all 10 user-facing commands) but found one real blocking behavioral bug (install's doctor step, detailed in the first criterion) plus a flaky/environment-dependent test and a cosmetic misplaced comment. This should be the final round -- keep changes tightly scoped to exactly these three items, do not go looking for more.

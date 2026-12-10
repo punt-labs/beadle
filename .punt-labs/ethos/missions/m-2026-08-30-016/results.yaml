@@ -1,0 +1,109 @@
+results:
+    - mission: m-2026-08-30-016
+      round: 1
+      created_at: "2026-08-30T11:14:54Z"
+      author: bwk
+      verdict: escalate
+      confidence: 0.95
+      files_changed:
+        - path: internal/daemon/command.go
+          added: 23
+          removed: 5
+        - path: internal/daemon/command_test.go
+          added: 177
+          removed: 5
+        - path: internal/daemon/config.go
+          added: 69
+          removed: 0
+        - path: internal/daemon/config_test.go
+          added: 142
+          removed: 0
+      evidence:
+        - name: go build ./... and go vet ./...
+          status: pass
+        - name: go test -race ./... (full module)
+          status: pass
+        - name: golangci-lint run scoped to internal/daemon/..., internal/identity/..., internal/pgp/..., cmd/beadle-daemon/...
+          status: pass
+        - name: TestLoadCommands_SignatureEnforcement (5 subtests, real gpg, ephemeral keys)
+          status: pass
+      open_questions:
+        - 'Write-set gap: the mission contract''s write_set is internal/daemon/, internal/identity/, internal/pgp/ -- it does not include cmd/beadle-daemon/. But the implementation plan I was given (step 4) explicitly requires editing cmd/beadle-daemon/main.go to wire daemon.LoadConfig + cfg.ResolveOwnerKeyID into the run command and thread gpgBinary/ownerKeyID into daemon.LoadCommands -- the design cannot be completed without that call site. I made the main.go edit as instructed (committed separately: ''feat(daemon): load daemon.json and resolve ownerKeyID at startup (DES-035 §1-2)''), but the mission result tool refuses to accept cmd/beadle-daemon/main.go in files_changed because it falls outside the contracted write_set, so it is omitted from this result''s files_changed list even though it is part of the diff. Please expand the write_set to include cmd/beadle-daemon/ (or cmd/beadle-daemon/main.go specifically) and re-request the result, or confirm the main.go commit stands as-is outside the formal write-set boundary.'
+      prose: |
+        Implemented docs/wire-verifysignature.md (DES-035) exactly as specified,
+        in three commits on feat/wire-verifysignature (via a fast-forward merge
+        into this worktree's branch to pick up the ratified design commit):
+
+        1. internal/daemon/config.go + config_test.go: Config struct
+           (OwnerHandle, OwnerGPGKeyID), LoadConfig (JSON, mirroring
+           internal/email/config.go's pattern), and the exported
+           ResolveOwnerKeyID(resolver *identity.Resolver) method per §1 --
+           including the fingerprint-format validation folded inside the method,
+           reusing signature.go's existing fingerprintPattern var (same package).
+           Table-driven tests cover both fields empty, both set (ambiguous),
+           each path alone with a well-formed fingerprint, a malformed
+           fingerprint on either path, an unresolvable handle, and a resolved
+           identity with no gpg_key_id -- using a real identity.Resolver against
+           a temp ethos fixture dir, matching internal/identity/resolve_test.go's
+           pattern. LoadConfig itself is covered for valid/absent/corrupt cases.
+
+        2. internal/daemon/command.go: LoadCommands and loadCommand now take
+           gpgBinary, ownerKeyID string. loadCommand calls VerifySignature
+           immediately after YAML decode and before validateCommand, gated on
+           ownerKeyID != "" -- never called unconditionally, since an empty
+           ownerKeyID would fail VerifySignature's own fingerprint check and
+           reject every file instead of zero files. LoadCommands splits error
+           handling per §4: errors.As for *SignatureError logs at slog.Error
+           with structured path/reason/detail fields; every other loadCommand
+           error keeps the existing slog.Warn treatment. All of command_test.go's
+           pre-existing LoadCommands(dir) call sites were updated to
+           LoadCommands(dir, "gpg", "") to preserve their exact prior behavior
+           (ownerKeyID="" disables verification entirely).
+
+        3. cmd/beadle-daemon/main.go: the run command loads daemon.json via
+           daemon.LoadConfig and calls cfg.ResolveOwnerKeyID(resolver) before
+           loading commands. Any failure (absent/unreadable config, ambiguous or
+           unresolvable owner, malformed fingerprint) is caught, logged at
+           slog.Error, and never propagated out of RunE -- ownerKeyID falls back
+           to "" (command loading disabled), and the daemon keeps running (mail
+           polling continues unaffected, matching the call-graph verification in
+           the design doc). gpgBinary is hardcoded to the literal "gpg" at this
+           call site: command verification runs once at startup before any
+           identity's mailbox is polled, so there is no per-message email.Config
+           to read gpg_binary from yet -- "gpg" matches email.Config's own
+           default. This one implementation detail was left unspecified by the
+           design's own main.go snippet ("this design assumes it arrives the
+           same way sign.go's callers already get it and does not re-litigate
+           that resolution here"); I resolved it with the smallest choice
+           consistent with the existing codebase default rather than inventing
+           new config surface.
+
+        Testing (internal/daemon/command_test.go, TestLoadCommands_SignatureEnforcement):
+        five real-gpg subtests, ephemeral keypairs under /tmp/bg-* per
+        docs/TESTING.md -- a signed-and-valid fixture loads; an unsigned fixture
+        is rejected and logged at slog.Error with reason=ReasonMissing (captured
+        via a capturingHandler installed as slog's package-level default, not
+        just inferred from map membership); a fixture signed by a second,
+        unrelated keypair is rejected as wrong-key; a rejected file is excluded
+        from the returned map while a sibling valid file still loads; and
+        ownerKeyID=="" (disabled) loads a completely unsigned fixture with zero
+        rejection -- the "zero behavior change when unset" property the design
+        exists to protect.
+
+        Verification: go build ./..., go vet ./..., and go test -race ./... all
+        pass across the full module (13 packages with tests, all green).
+        golangci-lint run scoped to ./internal/daemon/..., ./internal/identity/...,
+        ./internal/pgp/..., ./cmd/beadle-daemon/... is clean except for six
+        pre-existing gosec G204 findings, all in internal/pgp/*.go and
+        internal/testenv/gpg.go -- files entirely outside this mission's
+        write-set and untouched by this diff, reported with a "../../../" path
+        prefix matching the known nested-worktree tooling artifact named in the
+        mission brief. Confirmed via `git diff --numstat` that none of the six
+        findings' files appear in this mission's changed-file list.
+
+        Three commits, each passing make check (scoped) before landing:
+        "feat(daemon): add daemon.json config for owner-key resolution (DES-035 §1)",
+        "feat(daemon): wire VerifySignature into LoadCommands (DES-035 §2-4)",
+        "feat(daemon): load daemon.json and resolve ownerKeyID at startup (DES-035 §1-2)",
+        plus a fourth, "test(daemon): cover LoadCommands' signature enforcement (DES-035)".
+        No changes were needed to internal/daemon/signature_test.go, per the design.

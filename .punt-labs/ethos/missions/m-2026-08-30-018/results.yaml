@@ -1,0 +1,55 @@
+results:
+    - mission: m-2026-08-30-018
+      round: 1
+      created_at: "2026-08-30T11:30:59Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: .tmp/review-wire-verifysignature.md
+          added: 247
+          removed: 0
+      evidence:
+        - name: read full diff main...feat/wire-verifysignature (12 files) via git show/git diff
+          status: pass
+        - name: checked every errors.Is/errors.As/type-assertion in the diff for the os.IsNotExist unwrap-mistake class
+          status: pass
+        - name: confirmed LoadCommands has exactly one production call site (main.go) and it was updated
+          status: pass
+        - name: confirmed ResolveOwnerKeyID's export is load-bearing against its actual cross-package call site
+          status: pass
+        - name: cross-checked docs/wire-verifysignature.md's code sketch against the shipped resolveDaemonOwnerKeyID
+          status: pass
+      prose: |
+        Reviewed the wiring diff (config.go, command.go, main.go + tests + docs)
+        for general Go quality, silent-failure risk, error-message quality,
+        naming/idiom, test rigor, and dead code, distinct from djb's prior
+        cryptographic-correctness pass on VerifySignature itself.
+
+        Silent-failure and error-wrapping checks are clean: every new
+        errors.Is/errors.As call in the diff correctly unwraps the %w chain
+        (no repeat of the already-fixed os.IsNotExist mistake), and every error
+        message follows go.md's operation+cause convention. Error handling,
+        naming, and exports are otherwise sound; config.go closely mirrors
+        email/config.go's established shape, and ResolveOwnerKeyID's export is
+        confirmed load-bearing against its real cross-package caller.
+
+        Two should-fix findings, documented with exact file:line in
+        .tmp/review-wire-verifysignature.md:
+          1. cmd/beadle-daemon/main_test.go:70-119 — two tests
+             (UnreadableConfigLogsError, UnresolvableOwnerLogsError) assert only
+             that *some* Error was logged, not which message, so they can't
+             actually distinguish the two branches their names claim to test.
+          2. docs/wire-verifysignature.md:174 — the design doc's own code sketch
+             still shows the pre-fix os.IsNotExist(err) pattern and was never
+             updated to reflect the shipped errors.Is(err, fs.ErrNotExist) fix or
+             the resolveDaemonOwnerKeyID extraction; a future reader trusting the
+             doc would reproduce the bug already paid for once.
+
+        Plus two non-blocking nits (no DefaultConfigPath() equivalent in
+        daemon/config.go; fs.ErrNotExist vs the codebase's existing os.ErrNotExist
+        spelling for the identical check) and one nit on capturingHandler
+        duplication across test files. Full detail, severities, and exact
+        file:line references are in .tmp/review-wire-verifysignature.md, which
+        is gitignored under this repo's .tmp/ convention (not committed) but is
+        otherwise unchanged from what was written.

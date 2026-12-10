@@ -1,0 +1,42 @@
+mission_id: m-2026-08-29-006
+status: escalated
+type: implement
+created_at: "2026-08-29T12:51:03Z"
+updated_at: "2026-08-29T13:10:46Z"
+closed_at: "2026-08-29T13:10:46Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T12:51:03Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - internal/email/config.go
+    - internal/email/config_test.go
+    - internal/mcp/tools.go
+    - internal/mcp/tools_test.go
+    - cmd/beadle-email/email_cmd.go
+    - cmd/beadle-email/email_cmd_test.go
+    - cmd/beadle-email/admin_cmd.go
+    - cmd/beadle-email/admin_cmd_test.go
+    - CHANGELOG.md
+success_criteria:
+    - cmd/beadle-email/email_cmd.go's resolveConfig no longer duplicates the identity-config-load-and-fallback logic inline; it calls email.LoadIdentityConfig(id, explicitPath) for that decision, adopting fail-closed semantics (a corrupt/malformed identity config is now a hard error for send/list/read/move/folders/contact, not a silent slog.Warn-and-fallback to explicitPath) -- this is a deliberate, intentional behavior change and must be called out in the CHANGELOG. The existing 'no identity resolver' and 'identity resolution failed' branches (which pass id=nil into LoadIdentityConfig, matching its own nil-id-means-use-fallback-directly semantics) and the 'data dir unavailable' / 'identity dir unavailable' (EnsureIdentityDir failure) branches keep their current soft-fallback behavior unchanged -- only the final LoadConfig-on-the-identity-path step's error handling changes
+    - internal/mcp/tools.go's resolveIdentityAndConfig no longer duplicates the identity-config-load-and-fallback logic inline (it is already fail-closed, so this is a pure dedup, not a behavior change); it keeps its own identity resolution / session-override / EnsureIdentityDir auto-migration steps, then calls email.LoadIdentityConfig for the load-and-fallback decision
+    - email.LoadIdentityConfig in internal/email/config.go additionally guards id.Email == "" the same way it guards id == nil (treat empty email as no-identity, use fallbackPath directly) -- do not call paths.IdentityConfigPath with an empty email
+    - 'internal/mcp/poll_tools.go''s setPollInterval wraps a paths-path error distinctly again (e.g. fmt.Errorf("identity config path: %w", err)) instead of only the generic "load config: %v" it currently gets now that LoadIdentityConfig returns that error unwrapped -- restore the more specific diagnostic without re-duplicating the path computation'
+    - cmd/beadle-email/admin_cmd_test.go's resetConfigFlag restores the -c/--config flag to the value it had BEFORE the test ran (e.g. via cobra.Flag.DefValue, or by snapshotting the value in a corresponding setup helper), not by recomputing email.DefaultConfigPath() at cleanup time -- recomputing under a temp ~ that a LIFO-ordered t.Setenv cleanup has not yet restored leaks a soon-to-be-deleted temp path into the package-level flag default for whichever test runs next
+    - TestStatusCmd_FailsClosedOnCorruptIdentityConfig (admin_cmd_test.go) restores g.JSON and rootCmd's args afterward (route it through the existing runRootCmd helper, or add the missing t.Cleanup/defer restores directly) instead of leaking global state into whichever test in the package runs next
+    - 'the CHANGELOG.md entry added in the prior round is corrected: (a) it must not claim doctor previously ignored an explicit -c/--config -- doctor always honored -c on main; only status ignored it (state that precisely), and (b) once email_cmd.go and mcp/tools.go are also migrated onto email.LoadIdentityConfig by this round, the ''implemented once'' claim becomes true and can stay, but must also disclose the send/list/read/move/folders/contact fail-closed behavior change from this round as its own bullet or clause'
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check, never more than 30 minutes of uncommitted work
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Round 3 of beadle-8gq, same branch fix/doctor-identity-config-fallback. Round 2 (mission m-2026-08-29-005, closed/escalated) correctly hoisted email.LoadIdentityConfig and fixed poller.go/poll_tools.go/doctorCmd/statusCmd, but a third independent review found the consolidation was incomplete: two more duplicates of the identity-config-with-fallback rule survive untouched -- cmd/beadle-email/email_cmd.go:43-74 resolveConfig (used by every product command: list/read/send/move/folders/contact) which is NOT fail-closed (slog.Warn + silent fallback on ANY error, including a corrupt config -- the exact bug class this whole fix chain exists to eliminate, now on the live mail-sending path instead of just doctor), and internal/mcp/tools.go:106-144 resolveIdentityAndConfig (already fail-closed, but still a duplicate implementation, and it also calls identity.EnsureIdentityDir(beadleDir, id.Email) for auto-migration before loading, which email.LoadIdentityConfig does not do and should not be changed to do -- EnsureIdentityDir stays a separate, caller-side step). Also flagged: LoadIdentityConfig has no guard for id.Email == "" (only id == nil), poll_tools.go lost a specific error-wrap when it stopped computing the identity path itself, two test-hygiene defects in admin_cmd_test.go (resetConfigFlag recomputes the wrong default due to t.Cleanup LIFO ordering vs t.Setenv''s own restore; TestStatusCmd_FailsClosedOnCorruptIdentityConfig leaks g.JSON/rootCmd args), and two inaccuracies in the CHANGELOG entry the last round added. internal/daemon/handler.go remains correctly untouched -- do not add EnsureIdentityDir or LoadIdentityConfig to it, its no-fallback, already-known-identity semantics are intentionally different and out of scope.'

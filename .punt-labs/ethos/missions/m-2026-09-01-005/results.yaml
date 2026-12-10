@@ -1,0 +1,109 @@
+results:
+    - mission: m-2026-09-01-005
+      round: 1
+      created_at: "2026-09-01T14:20:15Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/daemon/command.go
+          added: 48
+          removed: 2
+        - path: internal/daemon/command_test.go
+          added: 46
+          removed: 0
+        - path: internal/daemon/spawner.go
+          added: 19
+          removed: 5
+        - path: internal/daemon/spawner_test.go
+          added: 92
+          removed: 1
+        - path: internal/daemon/pipeline.go
+          added: 43
+          removed: 21
+        - path: internal/daemon/pipeline_test.go
+          added: 47
+          removed: 15
+        - path: internal/daemon/runner.go
+          added: 2
+          removed: 2
+        - path: internal/daemon/mission.go
+          added: 17
+          removed: 5
+        - path: internal/daemon/mission_test.go
+          added: 7
+          removed: 1
+        - path: internal/daemon/handler.go
+          added: 28
+          removed: 1
+        - path: internal/daemon/harness_test.go
+          added: 10
+          removed: 1
+        - path: internal/daemontest/daemontest.go
+          added: 14
+          removed: 1
+        - path: cmd/beadle-daemon/main.go
+          added: 9
+          removed: 2
+        - path: examples/recipes/summarize.yaml
+          added: 23
+          removed: 19
+        - path: examples/recipes/reply.yaml
+          added: 61
+          removed: 0
+        - path: examples/recipes/docs-ask.yaml
+          added: 7
+          removed: 1
+        - path: examples/recipes/README.md
+          added: 40
+          removed: 2
+      evidence:
+        - name: make check (6 commits, one per fix + one interface-check chore)
+          status: pass
+        - name: 'TestValidateCommand_Tools: unknown tool name rejected at load; tools rejected on cli runner; known names accepted'
+          status: pass
+        - name: 'TestWorkerSpawner_Run_Tools: nil/empty Tools -> --tools "" with no --allowedTools/Bash present; declared Tools pass through verbatim'
+          status: pass
+        - name: 'TestOnNewMail_EndToEnd (harness_test.go): fixture declares Tools: [Read]; asserts spawner.Calls()[0].Tools == [Read] through the real pipeline (real ethos mission create, real signature verification), not WorkerSpawner.Run in isolation'
+          status: pass
+        - name: 'TestStageContext / TestBuildStageContract: email body appears in the mission context field, capped at maxContractFieldRunes; cmd.Prompt stays uncapped'
+          status: pass
+        - name: 'TestBuildContract (mission_test.go): success_criteria no longer contains "beadle-email" -- the mailbox-read instruction is gone'
+          status: pass
+        - name: cmd/beadle-daemon TestRunSign_RoundTrip passes for all four example recipes (table-driven glob over examples/recipes/*.yaml) after the tools:/prompt edits
+          status: pass
+      open_questions:
+        - 'Escalation: internal/daemontest/daemontest_test.go is outside this mission''s write_set but calls FakeSpawner.Run positionally with 4 args -- the Spawner interface signature change (required by FIX 1) does not compile without updating its two call sites. Fixed mechanically (added the new `tools` argument, no behavior change). Flagging per delegation policy rather than silently expanding scope.'
+        - 'Found but out of scope: internal/daemon/templates.go''s DefaultMCPRegistry wires the ethos MCP server as `ethos mcp` -- the installed `ethos` v4.16.0 CLI has no `mcp` subcommand, only `ethos serve`. templates.go is not in this mission''s write_set and the bug is unrelated to Tools/body threading; worth a bead.'
+        - 'Not addressed (explicitly out of scope per the contract): MissionCreator.Create/BuildContract''s fallback path (used when spawner/templates is nil) still cannot pass a scoped body to its mission -- only the success_criteria line telling it to fetch via beadle-email was removed, per the contract''s literal instruction. Threading a body there too would need a MissionCreator interface signature change, which would also require editing internal/daemon/handler_test.go (mockMissionCreator), outside the write_set -- flagging rather than doing it unasked.'
+      prose: |
+        FIX 1: Command.Tools now threads end-to-end -- command.go validates every
+        declared name against a known Claude Code tool set (and rejects Tools on
+        the cli runner, where it's meaningless), spawner.go passes it verbatim to
+        claude's --tools flag (switched from the hardcoded --allowedTools, since
+        --tools is the flag whose documented semantics -- "" disables every
+        built-in tool -- exactly match "empty means none, not a default set"
+        without depending on how --permission-mode auto treats an omitted
+        --allowedTools). daemon.Spawner and daemontest.FakeSpawner both carry the
+        new tools parameter so every implementation and test double stays in sync.
+
+        FIX 2: the triggering email's body now reaches the worker. Pipeline gained
+        a Body field, buildStageContract/stageContext embed it in the contract's
+        context field (capped at maxContractFieldRunes, same as every other
+        adversarial-input field), and handler.go fetches the real body via
+        client.FetchMessage synchronously -- before OnNewMail's deferred
+        client.Close() -- rather than passing "". main.go's rule no longer passes
+        the {"text": "see email body"} placeholder; summarize.yaml no longer
+        declares a "text" arg and reads the body from context instead.
+        BuildContract's (mission.go) "read the email via beadle-email tools"
+        success_criteria line is gone, per the contract.
+
+        All four example recipes now declare tools: [] (summarize, reply,
+        docs-ask) or have it validated-away (sysreport, cli runner) --
+        documented in examples/recipes/README.md along with the least-privilege
+        convention. Recipe prompts that told the worker to "submit ... as the
+        mission result" were rewritten to describe what actually happens on the
+        pipeline path (the final response text is captured directly) since that
+        instruction needed tools those recipes no longer grant.
+
+        6 commits, each green on make check. Did not push, per instructions.

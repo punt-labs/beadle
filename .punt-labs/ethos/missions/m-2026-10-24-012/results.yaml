@@ -1,0 +1,184 @@
+results:
+    - mission: m-2026-10-24-012
+      round: 1
+      created_at: "2026-10-26T13:48:36Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: docs/ARCHITECTURE.md
+          added: 1
+          removed: 0
+        - path: internal/daemon/harness_test.go
+          added: 16
+          removed: 3
+        - path: internal/daemon/pipeline.go
+          added: 47
+          removed: 24
+        - path: internal/daemon/pipeline_test.go
+          added: 97
+          removed: 34
+        - path: internal/daemon/runner.go
+          added: 3
+          removed: 2
+        - path: internal/daemon/runner_test.go
+          added: 74
+          removed: 0
+        - path: internal/daemon/templates.go
+          added: 46
+          removed: 9
+        - path: internal/daemon/templates_test.go
+          added: 118
+          removed: 1
+      evidence:
+        - name: go test -race -count=1 ./... (via make test, provisions ethos/biff/beadle-email)
+          status: pass
+        - name: make lint lint-strict (worktree-only G204 artifact only, paths begin with ../)
+          status: pass
+        - name: npx markdownlint-cli2 docs/ARCHITECTURE.md
+          status: pass
+        - name: TestBuildStageContract_ContextCarriesNoPayload fails on pre-change code, passes after
+          status: pass
+        - name: TestClaudeRunner_PayloadReachesSystemPromptNotContract (new, proves runner.go threading)
+          status: pass
+        - name: TestOnNewMail_EndToEnd asserts fixture body reaches SystemPromptContent
+          status: pass
+      open_questions:
+        - Proving test 1's literal wording ('contains neither meta.From nor any line of the body') conflicts with criterion bullet 1 ('inputs.trigger keeps from unchanged'), since meta.From is deliberately still written into inputs.trigger.from after this fix. Implemented TestBuildStageContract_ContextCarriesNoPayload against the context field specifically (not the whole contract string), asserting no line of the body and no secret-shaped token appear there, while leaving inputs.trigger.from asserted present and unchanged elsewhere (TestBuildStageContract). Flagged this to the leader via SendMessage before implementing; proceeded under this reading after no correction arrived, consistent with the design doc's own 'exact contract shape after this change' table, which keeps from in inputs.trigger.
+        - internal/daemon/mission.go (not in this mission's write set) has a doc comment on escapeYAMLPipe that describes the old context-field content (stage args, pipeline output, up to 1MB) as still true; that content no longer reaches the context field after this change. Flagged to the leader via SendMessage; left mission.go untouched per the write-set boundary. buildStageContract still uses escapeYAMLPipe (not escapeYAMLValue) on the generated reference string, so behavior is unaffected -- only the doc comment is now stale.
+      prose: |
+        Implemented approach A end to end:
+
+        - pipeline.go: buildStageContract no longer takes call/pipe/body; it
+          writes stageContextReference(pipelineID, stageIdx), a fixed string
+          naming the pipeline and stage, into context. The renamed
+          stagePayloadText (was stageContext) formats the actual payload for
+          the system prompt instead.
+        - templates.go: new StagePayload struct (Args, PipelineOutput,
+          EmailBody) with an isEmpty() check. BuildSystemPromptForTools takes
+          a StagePayload and appends a STAGE INPUT block after the SECURITY
+          paragraph only when non-empty, naming the content adversarial by
+          reference to SECURITY. BuildSystemPrompt passes StagePayload{}, so
+          its existing callers (handler.go's BuildContract fallback) see
+          byte-identical output to before.
+        - runner.go: ClaudeRunner.Run threads call.Args, pipe, and p.Body into
+          BuildSystemPromptForTools via StagePayload; the mission ID/MCP/
+          spawn/cleanup call sites are unchanged.
+        - Tests: TestBuildStageContract_ContextCarriesNoPayload (new,
+          TDD-first, fails on pre-change code); TestBuildStageContract and
+          siblings updated to assert the fixed reference string instead of
+          embedded payload, while still asserting inputs.trigger.from/
+          message_id/subject are unchanged; TestStagePayloadText* (renamed
+          from TestStageContext*); four new templates_test.go tests proving
+          payload delivery with Bash, nil tools, empty tools, and the
+          empty-payload no-op case; TestClaudeRunner_PayloadReachesSystemPromptNotContract
+          (new, exercises ClaudeRunner.Run end to end with a minimal in-package
+          capturingSpawner, since daemontest.FakeSpawner can't be imported from
+          package daemon's own _test.go files); TestOnNewMail_EndToEnd's fixture
+          body changed to a distinctive string and a required assertion added
+          that it reaches the real spawn's system prompt.
+        - docs/ARCHITECTURE.md: new Design Invariants bullet, including the
+          contract-required sentence about operator-authored stage text
+          (cmd.Prompt, success_criteria) never interpolating email-derived
+          content.
+
+        Four commits, each make check green (worktree G204 exception only):
+        75bdb2c (fix), 98f97d4 (test), b62e9a7 (test), 89a8d01 (docs).
+
+        Two items outside this round's write set were reported to the leader
+        rather than fixed, per "if a step needs a file outside the write set,
+        stop and report": the mission.go doc-comment staleness (not in write
+        set), and the proving-test-1 wording question above (resolved by
+        implementation choice, documented as an open question since no reply
+        arrived before this submission).
+    - mission: m-2026-10-24-012
+      round: 2
+      created_at: "2026-10-26T14:43:23Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: internal/daemon/pipeline.go
+          added: 80
+          removed: 19
+        - path: internal/daemon/pipeline_test.go
+          added: 81
+          removed: 77
+        - path: internal/daemon/runner_test.go
+          added: 123
+          removed: 2
+        - path: internal/daemon/templates.go
+          added: 29
+          removed: 28
+        - path: internal/daemon/templates_test.go
+          added: 22
+          removed: 13
+      evidence:
+        - name: go test -race -count=1 ./... (via make test)
+          status: pass
+        - name: make lint lint-strict (worktree-only G204 artifact only, paths begin with ../)
+          status: pass
+        - name: TestClaudeRunner_ContractCarriesNoPayload fails when buildStageContract is patched to re-embed the payload (verified manually, then reverted)
+          status: pass
+        - name: TestStagePayloadText_SanitizesNULAndInvalidUTF8 (new table test, NUL + invalid UTF-8 at both lengths)
+          status: pass
+        - name: TestBuildSystemPromptForTools_EmptyPayloadOmitsStageInput rewritten to assert the block is present with (none) markers
+          status: pass
+      prose: |
+        Addressed all five round-2 findings from djb's evaluation plus the
+        leader's two items:
+
+        1. HIGH, isEmpty gate removed. StagePayload and
+           BuildSystemPromptForTools doc comments corrected: the empty path is
+           now attributed to BuildSystemPrompt and direct test calls only, not
+           handler.go (which never called either function). BuildSystemPrompt
+           itself kept, since TestBuildSystemPromptNilToolsOmitsBashDependentResult
+           still exercises it; its doc comment says so explicitly.
+           TestBuildSystemPromptForTools_EmptyPayloadOmitsStageInput rewritten
+           to assert the STAGE INPUT block and all three "(none)" markers are
+           present, with no fence.
+
+        2. HIGH, vacuous test replaced. Deleted
+           TestBuildStageContract_ContextCarriesNoPayload (pipeline_test.go);
+           added TestClaudeRunner_ContractCarriesNoPayload (runner_test.go),
+           which drives ClaudeRunner.Run against the real ethos CLI and reads
+           the actual stored contract.yaml from
+           $ETHOS_REPO_ROOT/.punt-labs/ethos/missions/<id>/. Fixture body's
+           embedded address and secret-shaped token sit inside the first 200
+           runes; the call carries a distinctive arg value and pipe value.
+           Asserts the whole document except inputs.trigger contains none of
+           the payload components or meta.From, and that inputs.trigger.from
+           round-trips to meta.From. I verified this test actually catches a
+           regression: I temporarily patched buildStageContract to write the
+           payload into context, confirmed every assertion failed with the
+           expected messages, then reverted (clean diff afterward, confirmed
+           with git diff).
+
+        3. MEDIUM, fencing. stagePayloadText now wraps each non-empty field in
+           "--- begin <name>: N runes[, state] ---" / "--- end <name> ---";
+           "(none)" appears only outside any fence. Sorted-args and capping
+           behavior preserved. All TestStagePayloadText* tests rewritten
+           against a wantFence test helper that mirrors fenceField's exact
+           shape.
+
+        4. MEDIUM, normalization. New sanitizeText (NUL strip +
+           strings.ToValidUTF8) runs before capRunes inside fenceField for
+           every capped field, so under-cap and over-cap values are sanitized
+           identically; the fence names "sanitized" when it fired, "truncated"
+           when capping fired, both when both fired. New table test
+           TestStagePayloadText_SanitizesNULAndInvalidUTF8 covers a NUL byte
+           and an invalid UTF-8 sequence at both lengths, computing expected
+           output from sanitizeText/capRunes themselves rather than
+           hand-written strings.
+
+        5. MEDIUM, stale doc comment. Pipeline.Body's comment now points at
+           stagePayloadText and BuildSystemPromptForTools instead of
+           buildStageContract/the mission contract.
+
+        Kept TestClaudeRunner_PayloadReachesSystemPromptNotContract and the
+        harness assertion unchanged in substance (only updated their
+        fence-aware content assertions where the format changed), per the
+        leader's confirmation both are non-vacuous.
+
+        Four commits, each make check green (worktree G204 exception only):
+        5b67324 (findings 1/3/4/5), b91b584 (finding 2).

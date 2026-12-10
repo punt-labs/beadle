@@ -1,0 +1,38 @@
+mission_id: m-2026-09-02-009
+status: closed
+type: implement
+created_at: "2026-09-02T13:36:30Z"
+updated_at: "2026-09-02T13:46:38Z"
+closed_at: "2026-09-02T13:46:38Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: rsc
+    pinned_at: "2026-09-02T13:36:30Z"
+    hash: 010f8751d3600952c16fe6934fefbad31e70f15e3226029caaaa2610dbcec9c0
+inputs:
+    ticket: beadle-p43a
+    references:
+        - beadle-vr0v
+        - beadle-nimy
+        - beadle-hv7i
+write_set:
+    - internal/daemon/runner.go
+    - internal/daemon/templates.go
+    - internal/mcp/ws.go
+    - internal/mcp/ws_test.go
+    - internal/daemon/handler.go
+success_criteria:
+    - 'All 5 new TDD tests pass: TestOnNewMail_EmptyMCPServersPassesNone, TestOnNewMail_EmptyToolsSystemPromptNoBashdependentResult, TestWSServer_RejectsNoToken, TestWSServer_RejectsOriginHeader, TestVerifyTrust_RejectsProtonHeadersOnNonLocalIMAPHost'
+    - All pre-existing tests still pass
+    - make check passes
+    - Commit incrementally — one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Four P1 security fixes with failing TDD tests already written. Fix the production code to make the tests pass.

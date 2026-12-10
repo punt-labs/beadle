@@ -1,0 +1,58 @@
+mission_id: m-2026-08-30-030
+status: closed
+type: implement
+created_at: "2026-08-30T17:51:20Z"
+updated_at: "2026-08-30T18:00:51Z"
+closed_at: "2026-08-30T18:00:51Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T17:51:20Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-8gt
+write_set:
+    - internal/daemon/pipeline.go
+    - internal/daemon/pipeline_test.go
+success_criteria:
+    - 'buildStageContract no longer emits inputs.args or inputs.pipeline_output -- both are unknown fields rejected by ethos''s current strict-decode mission-contract schema (confirmed via direct probe: ethos mission create --file rejects inputs.args, accepts inputs.trigger and top-level context).'
+    - The content those two fields carried (call.Args key/value pairs, and the prior pipeline stage's output or 'none') is preserved for the worker to read -- moved into the top-level context field as free text, alongside inputs.trigger which stays as-is (confirmed valid).
+    - A real regression test exists that actually invokes `ethos mission create --file <path>` (via os/exec, same as internal/daemon/mission.go's createMissionFromContract does) against a contract built by buildStageContract, and asserts it succeeds -- not just a string-shape assertion on buildStageContract's output. This exact bug is 'the generated contract was never validated against the real CLI'; a test that only checks the Go string without handing it to the real ethos binary would not have caught it and must not be trusted to catch a recurrence. Skip this test (t.Skip) with a clear reason if the `ethos` binary isn't on PATH in the test environment, so CI without it installed doesn't fail -- but do not skip if it IS on PATH.
+    - Existing tests for buildStageContract are updated to match the new context-based shape, not just deleted.
+    - make check passes with zero suppressions.
+    - Commit incrementally -- one commit per logical step. Each commit must pass make check.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Discovered today via the first-ever real end-to-end trigger of
+    beadle-daemon's mail-triggered ClaudeRunner path: a real signed command
+    file loaded (VerifySignature passed), a real trusted, permitted inbound
+    email arrived and matched RulePlanner -- all three trust gates worked.
+    Execution then failed at `ethos mission create` with "inputs: unknown
+    field \"args\"" -- internal/daemon/pipeline.go's buildStageContract
+    generates a contract with inputs.trigger, inputs.args, and
+    inputs.pipeline_output, but ethos's current strict-decode schema only
+    recognizes inputs.trigger (and inputs.files, inputs.ticket -- neither
+    used here). This means the ClaudeRunner path has apparently never
+    actually worked against a real installed ethos CLI, ever -- it went
+    undiscovered because VerifySignature had zero callers (hence no
+    command file ever loaded) until beadle-iru's work landed this session.
+
+    Confirmed via direct probe (a hand-written contract, `ethos mission
+    create --file`) that inputs.trigger validates as-is, and that moving
+    arbitrary content into the top-level `context` field (documented,
+    optional) is accepted. That is the minimal correct fix -- do not invent
+    a new inputs sub-schema; context already exists for exactly this kind
+    of free-text information.
+
+    Read internal/daemon/pipeline.go's buildStageContract and
+    internal/daemon/mission.go's createMissionFromContract (the function
+    that actually shells out to `ethos mission create --file <tmpfile>`)
+    before starting, so the real contract format and real failure mode are
+    clear from the source, not just this summary.

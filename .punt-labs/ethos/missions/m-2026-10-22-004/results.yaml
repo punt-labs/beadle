@@ -1,0 +1,225 @@
+results:
+    - mission: m-2026-10-22-004
+      round: 1
+      created_at: "2026-10-22T11:04:11Z"
+      author: adb
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: .claude/hooks/no-push-to-main.sh
+          added: 503
+          removed: 253
+        - path: .claude/hooks/no-push-to-main_test.sh
+          added: 275
+          removed: 47
+        - path: CHANGELOG.md
+          added: 61
+          removed: 0
+      evidence:
+        - name: 'make check (full gate: lint-shell, go vet, staticcheck, golangci-lint, govulncheck, markdownlint, go test -race)'
+          status: pass
+        - name: 'bash .claude/hooks/no-push-to-main_test.sh (81 cases: 46 original + 35 new, 0 failures)'
+          status: pass
+        - name: shellcheck .claude/hooks/no-push-to-main.sh .claude/hooks/no-push-to-main_test.sh
+          status: pass
+        - name: 'probe: git -c core.pager=cat push origin main (deny) -- global-option gap #1'
+          status: pass
+        - name: 'probe: git --no-pager push origin main (deny) -- global-option gap #2'
+          status: pass
+        - name: 'probe: git --git-dir=/--work-tree= push origin main (deny) -- global-option gap #3'
+          status: pass
+        - name: 'probe: git -p push origin main (deny) -- global-option gap #4'
+          status: pass
+        - name: 'probe: git --literal-pathspecs push origin main (deny) -- global-option gap #5'
+          status: pass
+        - name: 'probe: git push origin +main / +refs/heads/main (deny) -- force-refspec gap'
+          status: pass
+        - name: 'probe: cd on line one, bare push on line two (resolves correct dir, both directions)'
+          status: pass
+        - name: 'probe: grep absent from PATH (deny via up-front dependency check)'
+          status: pass
+        - name: 'probe: awk absent entirely and awk present-but-exit-3 (deny via dependency check / scanner fail-closed)'
+          status: pass
+        - name: 'probe: awk absent on the scope path with git -C <main> push (deny)'
+          status: pass
+        - name: 'probe: non-JSON and empty stdin (deny)'
+          status: pass
+        - name: 'probe: CDPATH set in environment, allow case (stdout exactly empty)'
+          status: pass
+        - name: 'probe: bare push inside subshell / after || guarded cd (deny, cannot prove scope)'
+          status: pass
+        - name: 'probe: git -C <wt>/.. -C repo push composed (deny when resolved repo on main)'
+          status: pass
+      prose: |
+        Rewrote the push-guard hook around one shared awk tokenizer and a single
+        skip_global_opts routine, replacing the three per-site regexes that each
+        separately enumerated git global-option shapes. This closes the six
+        confirmed global-option bypasses and the +main/+refs force-refspec gap
+        in one structural change rather than patching each flag.
+
+        Implemented the operator's round-3 ruling (narrow the contract, option
+        1): the destination-ref check is now the sole primary gate, authoritative
+        for any push with an explicit destination regardless of cwd's own
+        branch; the branch check applies only to a bare push with no refspec,
+        checks BOTH payload cwd and resolved -C/cd scope (deny if either is
+        main/master or unresolvable -- scope only ever broadens denial), and
+        denies a bare push outright when the command contains a subshell, ||,
+        a conditional keyword, or pushd/popd that the resolver cannot prove
+        through. Two existing test expectations flip under the narrowed
+        contract and are documented inline with the reasoning.
+
+        Hardened fail-closed behavior: grep/sed/awk/git presence checked up
+        front (denies naming the missing tool); non-JSON and empty stdin deny
+        before extraction; the scanner's own exit status is checked and a
+        non-zero status falls back to a broadened raw-text check rather than
+        silently narrowing to "nothing to see here." Every cd in the hook (one
+        site, resolve_branch) runs as `builtin cd -- "$dir" >/dev/null 2>&1`
+        inside a subshell with CDPATH explicitly unset, so stdout carries only
+        the JSON decision. The header states the narrowed contract directly
+        (primary gate, best-effort deny-only-broadening branch check, GitHub
+        branch protection as the real guarantee) plus a named list of
+        out-of-scope lexical forms (variable/command-substitution indirection,
+        eval, xargs, wrapper commands, git aliases).
+
+        The test helper now asserts exit status and exact stdout shape (empty
+        for allow, exactly one deny line for deny) rather than a substring
+        match, so a crashed hook can no longer read as an allow. The stale
+        "TMPDIR unwritable" probe (which exercised a mktemp-based stripper this
+        hook no longer has) is replaced with an explicit regression guard
+        confirming the current awk-via-process-substitution path has no such
+        dependency. Suite grew from 46 to 81 cases, all green; make check
+        clean on every commit (three total, one per logical step: scanner +
+        ref-check fixes, new test coverage, header/CDPATH polish + CHANGELOG).
+    - mission: m-2026-10-22-004
+      round: 2
+      created_at: "2026-10-22T11:51:22Z"
+      author: adb
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: .claude/hooks/no-push-to-main.sh
+          added: 592
+          removed: 253
+        - path: .claude/hooks/no-push-to-main_test.sh
+          added: 367
+          removed: 47
+        - path: CHANGELOG.md
+          added: 99
+          removed: 0
+      evidence:
+        - name: 'make check (full gate: lint-shell, go vet, staticcheck, golangci-lint, govulncheck, markdownlint, go test -race)'
+          status: pass
+        - name: 'bash .claude/hooks/no-push-to-main_test.sh (103 cases: 46 original + 57 new across all rounds, 0 failures)'
+          status: pass
+        - name: shellcheck .claude/hooks/no-push-to-main.sh .claude/hooks/no-push-to-main_test.sh
+          status: pass
+        - name: 'probe: git -c core.pager=cat push origin main (deny) -- global-option gap #1'
+          status: pass
+        - name: 'probe: git --no-pager push origin main (deny) -- global-option gap #2'
+          status: pass
+        - name: 'probe: git --git-dir=/--work-tree= push origin main (deny) -- global-option gap #3'
+          status: pass
+        - name: 'probe: git -p push origin main (deny) -- global-option gap #4'
+          status: pass
+        - name: 'probe: git --literal-pathspecs push origin main (deny) -- global-option gap #5'
+          status: pass
+        - name: 'probe: git push origin +main / +refs/heads/main (deny) -- force-refspec gap'
+          status: pass
+        - name: 'probe: cd on line one, bare push on line two (resolves correct dir, both directions)'
+          status: pass
+        - name: 'probe: grep absent from PATH (deny via up-front dependency check)'
+          status: pass
+        - name: 'probe: awk absent entirely and awk present-but-exit-3 (deny via dependency check / scanner fail-closed)'
+          status: pass
+        - name: 'probe: awk absent on the scope path with git -C <main> push (deny)'
+          status: pass
+        - name: 'probe: non-JSON and empty stdin (deny)'
+          status: pass
+        - name: 'probe: CDPATH set in environment, allow case (stdout exactly empty)'
+          status: pass
+        - name: 'probe: bare push inside subshell / after || guarded cd (deny, cannot prove scope)'
+          status: pass
+        - name: 'probe: git -C <wt>/.. -C repo push composed (deny when resolved repo on main)'
+          status: pass
+        - name: 'probe: git push -o ci.skip origin from main (deny) -- push-flag value miscounted as destination'
+          status: pass
+        - name: 'probe: git push --push-option=ci.skip origin from main (deny)'
+          status: pass
+        - name: 'probe: git push origin from main (deny)'
+          status: pass
+        - name: 'probe: git push -v origin from main (deny)'
+          status: pass
+        - name: 'probe: git push -o ci.skip origin feat/example (allow, explicit feature destination)'
+          status: pass
+        - name: 'probe: git push --repo origin from main (deny)'
+          status: pass
+        - name: 'probe: git --git-dir="<repo>/.git" push origin main (deny) -- quote-adjacent word-boundary gap'
+          status: pass
+        - name: 'probe: git -c core.pager="cat" push origin main (deny)'
+          status: pass
+        - name: 'probe: git --git-dir=''<repo>/.git'' push origin main (single-quoted, deny)'
+          status: pass
+        - name: 'probe: git --git-dir="<repo>/.git" --work-tree="<repo>" push bare (deny, --git-dir scope authoritative)'
+          status: pass
+        - name: 'probe: git --git-dir=<repo>/.git push origin main unquoted control (deny)'
+          status: pass
+        - name: 'probe: git push origin "feat/x" / git push "origin" feat/x still allow'
+          status: pass
+        - name: 'probe: git -c user.name="A B" push origin feat/x still allow'
+          status: pass
+      prose: |
+        Rewrote the push-guard hook around one shared awk tokenizer and a single
+        skip_global_opts routine, replacing the three per-site regexes that each
+        separately enumerated git global-option shapes. This closes the six
+        confirmed global-option bypasses and the +main/+refs force-refspec gap
+        in one structural change rather than patching each flag.
+
+        Implemented the operator's round-3 ruling (narrow the contract, option
+        1): the destination-ref check is now the sole primary gate, authoritative
+        for any push with an explicit destination regardless of cwd's own
+        branch; the branch check applies only to a bare push with no refspec,
+        checks BOTH payload cwd and resolved -C/cd scope (deny if either is
+        main/master or unresolvable -- scope only ever broadens denial), and
+        denies a bare push outright when the command contains a subshell, ||,
+        a conditional keyword, or pushd/popd that the resolver cannot prove
+        through. Two existing test expectations flip under the narrowed
+        contract and are documented inline with the reasoning.
+
+        A fourth review round (two blocking findings, same fix round per the
+        leader's instruction) surfaced two further gaps in the shared scanner.
+        First: emit_if_push counted every non-dash token after push as a
+        destination positional with no notion of a push flag consuming a
+        separate following token -- git push -o ci.skip origin was counted as
+        two positionals, skipping the branch check on what is actually a bare
+        push from main. Fixed with is_push_valued_flag (-o/--push-option,
+        --repo, --receive-pack, --exec in space-separated form), the
+        push-subcommand analog of skip_global_opts's global-option table.
+
+        Second: the tokenizer started a new token at an opening quote
+        unconditionally, so --git-dir="<path>" became two tokens
+        (--git-dir=, read as a standalone boolean flag, plus an unrelated path
+        token never recognized as push) -- the whole invocation went
+        unclassified and was silently allowed. Fixed at the root: a quote
+        beginning with no whitespace before it now continues the current
+        token, ordinary shell word semantics, rather than special-casing =.
+        While rebuilding this path, added --git-dir capture in both its
+        space-separated and =-joined forms, wired as a fifth PUSH record
+        field, with --git-dir given precedence over -C/cd in the bash-side
+        scope resolver (verified against real git: --git-dir is authoritative
+        regardless of option order).
+
+        Hardened fail-closed behavior throughout: grep/sed/awk/git presence
+        checked up front; non-JSON and empty stdin deny before extraction; the
+        scanner's own exit status is checked and a non-zero status falls back
+        to a broadened raw-text check. Every cd in the hook runs as
+        `builtin cd -- "$dir" >/dev/null 2>&1` inside a subshell with CDPATH
+        explicitly unset, so stdout carries only the JSON decision. The header
+        states the narrowed contract, the word-boundary rule, and a named list
+        of out-of-scope lexical forms.
+
+        The test helper asserts exit status and exact stdout shape (empty for
+        allow, exactly one deny line for deny) rather than a substring match.
+        Suite grew from 46 to 103 cases across all four rounds, all green;
+        make check clean on every commit (six total: scanner + ref-check
+        fixes, new test coverage, header/CDPATH polish + CHANGELOG, push-flag
+        value fix, quote-boundary fix, CHANGELOG extension).

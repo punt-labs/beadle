@@ -1,0 +1,23 @@
+mission_id: m-2026-08-30-005
+status: closed
+type: design
+created_at: "2026-08-30T02:55:46Z"
+updated_at: "2026-08-30T03:23:13Z"
+closed_at: "2026-08-30T03:23:13Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T02:55:46Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs: {}
+write_set:
+    - docs/gpg-signature-verification.md
+success_criteria:
+    - covers problem, chosen approach, rejected alternatives, migration plan
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+context: Produce the design document for gpg-signature-verification
+pipeline: standard-2026-08-30-06fbd7

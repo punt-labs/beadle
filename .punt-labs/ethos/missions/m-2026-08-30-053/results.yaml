@@ -1,0 +1,122 @@
+results:
+    - mission: m-2026-08-30-053
+      round: 1
+      created_at: "2026-08-30T20:31:05Z"
+      author: adb
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: docs/daemon-test-harness.md
+          added: 644
+          removed: 0
+      evidence:
+        - name: markdownlint docs/daemon-test-harness.md
+          status: pass
+        - name: make docs (full markdownlint gate, 35 files)
+          status: pass
+        - name: make vet
+          status: pass
+        - name: make staticcheck
+          status: pass
+        - name: make vulncheck
+          status: pass
+        - name: manual file:line citation audit against repo source
+          status: pass
+      open_questions:
+        - make lint-strict fails in this worktree with gosec G204 findings in internal/pgp/probe.go, internal/pgp/verify.go, and internal/testenv/gpg.go -- none of which this docs-only change touched. The .golangci.yml G204 exclusion at line 30 is anchored `^(internal/pgp|internal/secret|internal/testenv|internal/daemon|cmd/beadle-email)/`, but golangci-lint reports these paths as `../../../internal/pgp/probe.go` when run from this nested worktree, so the anchored regex never matches. This matches a previously recorded memory entry (nested-worktree gosec artifact) and is not attributable to this change; not fixable within this mission's write set (docs/daemon-test-harness.md only, no Go/CI/Makefile edits authorized).
+      prose: |
+        Resumed a killed prior worker's 588-line draft at docs/daemon-test-harness.md
+        and finished it rather than restarting. Assessed the draft against every
+        success criterion in the contract before finalizing:
+
+        - Read every file:line citation in the draft against the actual repo
+          source (internal/testserver/fixture.go, internal/daemon/handler.go,
+          handler_test.go, signature.go, command.go, pipeline.go, mission.go,
+          spawner.go, runner.go, planner.go, pipeline_test.go, internal/contacts/
+          permissions.go, internal/testenv/env.go and gpg.go, internal/email/
+          poller.go and config.go, docs/TESTING.md, .github/workflows/test.yml,
+          Makefile, cmd/beadle-daemon/main.go and main_test.go). The large
+          majority checked out exactly as written.
+
+        - Found and fixed two material errors:
+          1. Three citations attributed WorkerSpawner (the struct, its 30-minute
+             default timeout, and its exec.LookPath("claude") call) to
+             internal/daemon/mission.go. WorkerSpawner actually lives in
+             internal/daemon/spawner.go -- mission.go holds only
+             createMissionFromContract/BuildContract. Corrected all three
+             citations and added a clarifying note distinguishing the two files.
+          2. Gate 3's negative case claimed internal/daemon.LoadCommands itself
+             enforces "absent/unresolvable daemon.json -> zero commands, never
+             an unsigned fallback." Reading command.go:142-153 shows the
+             opposite: when ownerKeyID == "", loadCommand skips VerifySignature
+             and loads the command file UNSIGNED. The zero-commands invariant is
+             actually enforced one package up, in cmd/beadle-daemon/main.go's
+             resolveDaemonOwnerKeyID/loadDaemonCommands -- and that logic already
+             has full, dependency-free unit coverage in
+             cmd/beadle-daemon/main_test.go (nine Test* functions, no gpg/ethos
+             dependency) that the original survey never mentioned. Added a new
+             survey subsection citing this existing coverage, corrected gate 3's
+             table row to describe only what internal/daemon's new tier actually
+             covers (unsigned/wrong-key/expired-key rejection with a *configured*
+             owner key), and added a "Gate 3's scope" explainer scoping the
+             absent-config sub-case to cmd/beadle-daemon, out of this design's
+             write set.
+
+        - Confirmed the doc addresses every contract requirement: per-gate
+          negative-case induction mechanism, the exact dev/CI invocation shown
+          as the same literal command, the ETHOS_VERSION pin mechanism and its
+          four reference sites, the Poller bypass rationale (first-poll
+          suppression + 1m minimum interval, both verified against
+          internal/email/poller.go and config.go), and a drafted DESIGN.md ADR
+          entry with rejected alternatives at the end of the doc.
+
+        - Ran markdownlint on the new doc (clean) and the full `make docs` gate
+          across all 35 tracked markdown files (clean), plus make vet,
+          staticcheck, and vulncheck (all clean). make lint-strict fails on
+          gosec findings in files this change did not touch, for the
+          nested-worktree path-anchoring reason detailed in open_questions --
+          flagging rather than silently treating the doc as fully make-check-green.
+
+        Committed as a single commit (ecc704c) in the worktree; no code, CI, or
+        Makefile files were touched, per the mission's constraints.
+    - mission: m-2026-08-30-053
+      round: 2
+      created_at: "2026-08-30T20:49:11Z"
+      author: adb
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: docs/daemon-test-harness.md
+          added: 178
+          removed: 43
+      evidence:
+        - name: 'Finding 1 (Makefile/prose contradiction) — wired ''test: tools-ethos'' as a real prerequisite edge; check already depends on test (Makefile:89), matching the prose''s ''no manual install step'' claim; updated files-touched summary and Dev/CI invocation section to match'
+          status: pass
+        - name: Finding 2 (GITHUB_PATH mechanism) — committed to 'echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"', dropped the deferred alternative
+          status: pass
+        - name: Finding 3 (CI budget) — added stated assumption (actions/setup-go default caching, keyed on this repo's go.sum which never references ethos) and stated fallback (bump timeout-minutes), citing test.yml:15
+          status: pass
+        - name: 'Finding 4 (gate-4 negative control) — added TestBuildStageContract_RealEthosCLIRejectsMalformedContract spec; verified real validation at ethos v4.15.0: internal/mission/store.go:599 (Store.Create) enforces validate.go:190 and :206'
+          status: pass
+        - name: Finding 5 (ETHOS_SESSION) — described required property (zero ETHOS_* leakage) and pointed at concurrent mission m-2026-08-30-051 rather than re-specifying the diff; confirmed live gap still open in pipeline_test.go (comment at 856-862 vs code at 900-907)
+          status: pass
+        - name: Finding 6 (live-symlink determinism) — added explicit accept-as-tradeoff decision with three stated reasons and a named revisit trigger
+          status: pass
+        - name: Citation fix — internal/contacts/permissions.go:75-87 corrected to :75-89
+          status: pass
+        - name: markdownlint-cli2 docs/daemon-test-harness.md
+          status: pass
+      prose: |
+        Amended docs/daemon-test-harness.md against all six of kth's round-1
+        findings plus the standalone citation fix, without touching any file
+        outside the write set. The two mechanism decisions (tools-ethos as a
+        make-test prerequisite, and the $GITHUB_PATH append) are now committed
+        choices rather than deferred ones. The CI budget and live-symlink
+        tradeoff are now stated assumptions with named fallbacks/triggers
+        rather than silent gaps. The ETHOS_SESSION fix is referenced by
+        mission ID and required property (verified against the live, still-open
+        gap in the main checkout's isolatedEthosEnv) rather than re-specified,
+        per the explicit instruction that bwk's mission m-2026-08-30-051 owns
+        that diff. Gate 4 gets a real negative control backed by two verified
+        citations into the punt-labs/ethos sibling repo at the pinned v4.15.0
+        tag (validate.go:190, :206, invoked via store.go:599's Store.Create).

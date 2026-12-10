@@ -1,0 +1,217 @@
+results:
+    - mission: m-2026-08-30-013
+      round: 1
+      created_at: "2026-08-30T05:01:33Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/pgp/expiry.go
+          added: 32
+          removed: 6
+        - path: internal/pgp/expiry_test.go
+          added: 56
+          removed: 0
+        - path: internal/daemon/signature.go
+          added: 60
+          removed: 21
+        - path: internal/daemon/signature_test.go
+          added: 174
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: golangci-lint@v2.12.2 run ./internal/daemon/... ./internal/pgp/... (0 issues)
+          status: pass
+        - name: go vet ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: make test docs (full-repo go test -race ./... + markdownlint-cli2, 0 errors; full make check blocked only by the known pre-existing gosec finding in internal/secret/keychain_linux.go under a ../../../ nested-worktree path, outside this mission's write set)
+          status: pass
+        - name: 'Live gpg 2.4.4 experiments before coding: confirmed --with-colons keeps an unchanged expiry timestamp after a key expires; confirmed a permission-denied (mode 0o644) binary yields *fs.PathError not *exec.Error from (*exec.Cmd).Run; captured a real EXPKEYSIG status line by signing with a short-lived key then verifying after it expired'
+          status: pass
+        - name: 'Fidelity check: reverted isOperationalExecFailure to the old *exec.Error-only check, confirmed TestVerifyDetachedSignature_PermissionDenied, TestAssertSingleOwnerKey_PermissionDenied, TestVerifySignature_ExpiryCheckPermissionDenied all fail, then restored the fix'
+          status: pass
+      prose: |
+        All three defects fixed as three separate commits on fix/gpg-signature-verification.
+
+        1. parseColonExpiry (internal/pgp/expiry.go) now parses the gpg --with-colons
+           expiry field as a Unix timestamp and rejects it if it names a time at or
+           before now, for both the primary key and any signing-capable subkey, in
+           addition to the existing "no expiry set" rejection. This is a real
+           behavior change on the already-shipped internal/pgp/sign.go signing path,
+           not just hardening for the in-progress verification work. Proven with a
+           real ephemeral gpg key (seconds=3 expiry, sleep past it, then check) plus
+           table cases for past-timestamp pub/sub records and an unparseable field.
+
+        2. classifyStatusLines (internal/daemon/signature.go) now recognizes gpg's
+           real EXPKEYSIG (-> ReasonKeyExpired) and EXPSIG (-> ReasonInvalid, folded
+           in with BADSIG/ERRSIG/REVKEYSIG) status lines instead of falling into the
+           unrecognized-outcome default arm. Proven end to end with a real gpg
+           subprocess: sign while a short-lived key is still valid (gpg refuses to
+           sign with an already-expired key), let it expire, then verify through the
+           real verifyDetachedSignature/classifyStatusLines path -- the one path
+           that still reaches EXPKEYSIG in practice, since VerifySignature's own
+           CheckKeyExpiry gate (fixed in commit 1) now rejects an already-expired
+           key earlier in the pipeline. The table test also gets a case built from
+           the real captured EXPKEYSIG line from that same live run.
+
+        3. Replaced the two existing inline *exec.Error-only checks
+           (assertSingleOwnerKey, verifyDetachedSignature) plus the previously
+           unguarded pgp.CheckKeyExpiry-error handling in VerifySignature with one
+           shared helper, isOperationalExecFailure, that also catches *fs.PathError
+           (a binary that exists but lacks execute permission -- the gap that let
+           the same defect class recur a third time in this file). Proven with a
+           permission-denied fixture binary at all three sites, a real-gpg case
+           proving a genuine expiry finding is still classified as domain
+           (ReasonKeyExpired, not operational), and a fidelity check confirming the
+           new tests fail against the old, incomplete check.
+
+        All existing tests continue to pass unchanged. make check's lint/vet/test
+        gates all pass when scoped to the touched packages; the only failure in an
+        unscoped `make check` run is the pre-existing, already-diagnosed gosec
+        finding on internal/secret/keychain_linux.go reached via a
+        ../../../-prefixed path from this nested worktree, outside this mission's
+        write set.
+    - mission: m-2026-08-30-013
+      round: 2
+      created_at: "2026-08-30T05:16:41Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: internal/daemon/signature.go
+          added: 39
+          removed: 20
+        - path: internal/daemon/signature_test.go
+          added: 11
+          removed: 0
+        - path: internal/pgp/expiry.go
+          added: 16
+          removed: 1
+      evidence:
+        - name: go test -race -count=1 ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: golangci-lint run ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: go vet ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: gofmt -l on the three changed files (no output)
+          status: pass
+        - name: TestVerifySignature_ExpiryFindingIsNotOperational (the test round-1's literal fix would have broken)
+          status: pass
+        - name: TestIsOperationalExecFailure_ExhaustiveByConstruction (new, proves an unenumerated error type is still classified operational)
+          status: pass
+      open_questions:
+        - isOperationalExecFailure now has one necessary exception (pgp.ErrKeyExpiryFinding) beyond nil/*exec.ExitError. This is not a reintroduction of the allowlist-of-exec-shapes problem the mission targets -- it's a positive identification that pgp.CheckKeyExpiry's domain-finding return never touched exec.Cmd at all, so the nil/*exec.ExitError test alone cannot see it. Flagging for djb's review since it deviates from the reflection's literal 'no other type-specific carve-outs' wording, even though it's required to keep TestVerifySignature_ExpiryFindingIsNotOperational passing -- see prose for the full reasoning and the empirical proof that a literal implementation breaks that test.
+      prose: |
+        Round-1's reflection asked for isOperationalExecFailure to invert from an
+        allowlist of two bad-error types to "nil or *exec.ExitError is the only
+        good outcome, everything else is operational, no carve-outs." I built that
+        literally first and ran the suite before touching anything else --
+        TestVerifySignature_ExpiryFindingIsNotOperational failed immediately.
+
+        Root cause: pgp.CheckKeyExpiry returns two structurally different errors
+        through the same `error` interface. When gpg's own cmd.Run() fails, the
+        returned error wraps that failure via %w, so *exec.ExitError (or whatever
+        else) is still visible to errors.As downstream. But when gpg runs to
+        completion and parseColonExpiry finds a domain problem (no expiry, an
+        expired key), CheckKeyExpiry returns a fresh, unwrapped fmt.Errorf that
+        never touched exec.Cmd at all. Under the literal inversion, "not nil, not
+        *exec.ExitError" made that domain finding come out operational -- wrong,
+        and a real regression the reflection's own claim ("the new logic is a
+        strict superset of the old logic's classifications") did not actually
+        hold for this one case, since the old allowlist-of-two-types correctly
+        fell through to "not operational" for a domain error, but the literal
+        inversion does not.
+
+        Fix: internal/pgp/expiry.go now exports ErrKeyExpiryFinding, a sentinel
+        CheckKeyExpiry wraps around every domain finding (and only domain
+        findings -- never around a process-start failure). isOperationalExecFailure
+        checks for that sentinel first, before the nil/*exec.ExitError test. This
+        is checked directly against TestVerifySignature_ExpiryFindingIsNotOperational,
+        which calls pgp.CheckKeyExpiry and isOperationalExecFailure directly (not
+        through VerifySignature), so the fix had to live inside the shared helper
+        itself, not in a wrapper at the call site.
+
+        I did not weaken or remove any existing test. All three call sites
+        (assertSingleOwnerKey, verifyDetachedSignature, VerifySignature's
+        CheckKeyExpiry handling) still use the one shared isOperationalExecFailure
+        function, unchanged in structure. Added
+        TestIsOperationalExecFailure_ExhaustiveByConstruction per the optional
+        suggestion, proving a fabricated error matching none of the four known
+        shapes still classifies as operational.
+
+        go test -race -count=1 ./internal/daemon/... ./internal/pgp/... is green.
+        golangci-lint scoped to these two packages reports 0 issues. Full-repo
+        `make check` currently fails on unrelated gosec findings in
+        internal/secret/keychain_linux.go and internal/mcp -- confirmed this
+        rotates across unrelated files on repeated runs (the known nested-worktree
+        gosec artifact called out in the task), not something my diff touches.
+    - mission: m-2026-08-30-013
+      round: 3
+      created_at: "2026-08-30T05:28:47Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.93
+      files_changed:
+        - path: internal/pgp/expiry.go
+          added: 10
+          removed: 1
+        - path: internal/pgp/expiry_test.go
+          added: 28
+          removed: 0
+        - path: internal/daemon/signature_test.go
+          added: 30
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/pgp/... ./internal/daemon/...
+          status: pass
+        - name: go vet ./internal/pgp/... ./internal/daemon/...
+          status: pass
+        - name: golangci-lint run ./internal/pgp/... ./internal/daemon/... (v2.12.2)
+          status: pass
+        - name: staticcheck (via make check) on full ./...
+          status: pass
+        - name: new test TestCheckKeyExpiry_KeyNotFound proves the real gpg exec path now reaches parseColonExpiry's pubCount==0 branch and wraps ErrKeyExpiryFinding
+          status: pass
+        - name: new test TestVerifySignature_KeyNotFoundIsDomainFinding proves isOperationalExecFailure classifies the fixed key-not-found error as a domain finding, not operational
+          status: pass
+      prose: |
+        CheckKeyExpiry's cmd.Run() handling (internal/pgp/expiry.go) is now
+        symmetric with the pattern already used at signature.go's
+        assertSingleOwnerKey and verifyDetachedSignature call sites: a nil
+        error or a genuine *exec.ExitError falls through to parseColonExpiry,
+        which already handles gpg's legitimate non-zero exit for a
+        key-not-found lookup (pubCount == 0); only a process that never ran
+        to completion at all (missing binary, permission-denied executable)
+        forwards unwrapped as before. This is a local, self-contained check
+        inside internal/pgp -- it does not import daemon's
+        isOperationalExecFailure, avoiding an upward layering dependency from
+        a lower-level package.
+
+        Added TestCheckKeyExpiry_KeyNotFound (internal/pgp/expiry_test.go): a
+        real gpg invocation against an isolated, empty GNUPGHOME with an
+        absent keyID, asserting the returned error now wraps
+        ErrKeyExpiryFinding via errors.Is -- proving parseColonExpiry's "key
+        not found in gpg output" branch is reachable through the real gpg
+        path, not just through TestParseColonExpiry's direct fixture calls.
+
+        Added TestVerifySignature_KeyNotFoundIsDomainFinding
+        (internal/daemon/signature_test.go), calling pgp.CheckKeyExpiry
+        directly (mirroring TestVerifySignature_ExpiryCheckPermissionDenied's
+        pattern) and asserting isOperationalExecFailure now classifies the
+        key-not-found result as a domain finding, not operational -- the same
+        classification an expired-key finding already receives. Noted in the
+        test's doc comment: this cannot be driven through the full
+        VerifySignature entry point, because importOwnerKey's own
+        assertSingleOwnerKey call already fails closed with a *SignatureError
+        (ReasonInvalid, "not found in isolated keyring") the moment
+        ownerKeyID is absent, so VerifySignature never reaches its
+        CheckKeyExpiry line for a missing key in practice.
+
+        Full suites green: go test -race -count=1 on both internal/pgp and
+        internal/daemon, golangci-lint clean on both packages. make check's
+        only failure is the known nested-worktree gosec finding in
+        internal/secret/keychain_linux.go, a file this mission's write set
+        does not touch and this diff does not modify -- confirmed via git
+        diff --stat.

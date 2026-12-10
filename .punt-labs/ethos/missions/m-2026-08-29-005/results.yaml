@@ -1,0 +1,97 @@
+results:
+    - mission: m-2026-08-29-005
+      round: 1
+      created_at: "2026-08-29T12:41:24Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: CHANGELOG.md
+          added: 16
+          removed: 0
+        - path: cmd/beadle-email/admin_cmd.go
+          added: 19
+          removed: 24
+        - path: cmd/beadle-email/admin_cmd_test.go
+          added: 295
+          removed: 76
+        - path: internal/email/config.go
+          added: 28
+          removed: 0
+        - path: internal/email/config_test.go
+          added: 89
+          removed: 0
+        - path: internal/email/poller.go
+          added: 1
+          removed: 14
+        - path: internal/mcp/poll_tools.go
+          added: 2
+          removed: 16
+      evidence:
+        - name: make check (shellcheck, go vet, staticcheck, markdownlint, go test -race -count=1 ./...) passes
+          status: pass
+        - name: email.LoadIdentityConfig(id *identity.Identity, fallbackPath string) is the one implementation, living in internal/email/config.go next to LoadConfig/DefaultConfigPath; poller.go's loadConfig and poll_tools.go's setPollInterval both call it, replacing their own inline duplicates
+          status: pass
+        - name: 'fail-closed semantics: a non-ErrNotExist identity-config load error (corrupt/malformed) is returned as a hard error; only ErrNotExist falls through to fallbackPath — matches poller.go''s pre-existing correct behavior, replacing round 1''s warn-and-fallback'
+          status: pass
+        - name: doctorCmd/statusCmd wire through loadConfigForCmd (cmd/beadle-email/admin_cmd.go), which checks cmd.Flags().Changed("config") to give an explicit -c/--config priority over identity-config lookup, and otherwise defers to email.LoadIdentityConfig
+          status: pass
+        - name: 'nil hazard fixed: email.LoadIdentityConfig takes a nilable *identity.Identity, not a (id, idErr) pair; loadConfigForCmd is the one place that translates idErr!=nil into passing nil, so an unresolved identity''s Email field can never be dereferenced'
+          status: pass
+        - name: 'TestLoadIdentityConfig (internal/email/config_test.go): nil identity uses fallback, identity config present/valid wins, identity config absent falls back, corrupt identity config fails closed (no fallback attempted), fallback load error propagates when identity config is also absent'
+          status: pass
+        - name: 'TestLoadConfigForCmd_* (cmd/beadle-email/admin_cmd_test.go): identity wins when -c not passed; idErr!=nil ignores a populated id even though it would otherwise win; explicit -c wins over a valid identity config; falls back when identity config absent'
+          status: pass
+        - name: 'TestDoctorCmd_UsesIdentityScopedConfigOverDefault / TestStatusCmd_UsesIdentityScopedConfigOverDefault: drive doctorCmd/statusCmd through rootCmd.Execute() (the real CLI entry point) with a temp $HOME + default-identity file; asserts the reported config path is the identity-scoped path, not DefaultConfigPath() — fails if the wiring reverts to always loading DefaultConfigPath()'
+          status: pass
+        - name: 'TestDoctorCmd_ExplicitConfigFlagOverridesIdentity / TestStatusCmd_ExplicitConfigFlagOverridesIdentity: -c pointing at a third file wins even though a valid identity config also exists'
+          status: pass
+        - name: 'TestDoctorCmd_FailsClosedOnCorruptIdentityConfig / TestStatusCmd_FailsClosedOnCorruptIdentityConfig: a corrupt identity-scoped config makes doctor report FAIL on the config check and status return an error, rather than silently reporting the fallback config as OK'
+          status: pass
+        - name: internal/daemon/handler.go untouched (git diff HEAD~1..HEAD confirms 0 lines changed) — its loadConfig(identityEmail) takes an already-known identity with no fallback by design
+          status: pass
+        - name: 'CHANGELOG.md entry under ## [Unreleased] / ### Fixed describes the doctor fallback, the -c/--config override, and the fail-closed behavior'
+          status: pass
+      prose: |
+        Round 2 of beadle-8gq. Three independent reviewers found round 1's
+        resolveIdentityConfig helper in cmd/beadle-email/admin_cmd.go was a 4th,
+        inconsistent copy of a precedence rule already implemented (correctly)
+        in internal/email/poller.go and internal/mcp/poll_tools.go: it warned to
+        stderr and silently fell back on a corrupt identity config instead of
+        failing closed -- exactly backwards for a health-check command -- ignored
+        an explicit -c/--config, and carried an unenforced (id *identity.Identity,
+        idErr error) nil-safety invariant.
+
+        Fixed all four by hoisting one implementation, email.LoadIdentityConfig,
+        into internal/email/config.go next to LoadConfig/DefaultConfigPath, per
+        go.md's "no business logic in cmd/" rule. It takes a nilable
+        *identity.Identity rather than a separate error, adopts poller.go's
+        fail-closed semantics as the standard, and both poller.go's loadConfig
+        and poll_tools.go's setPollInterval now call it instead of duplicating
+        the logic (poll_tools.go's own duplicate was already fail-closed --
+        correct semantics, just now shared rather than copied).
+
+        cmd/beadle-email/admin_cmd.go's resolveIdentityConfig is replaced by
+        loadConfigForCmd, a thin CLI-flag-precedence wrapper that stays in cmd/
+        (Cobra flag handling belongs there per go.md) and checks
+        cmd.Flags().Changed("config") to give an explicit -c/--config priority,
+        skipping identity lookup entirely when the user passed it explicitly.
+        It also enforces the nil-hazard fix at the one call site: id is only
+        forwarded to LoadIdentityConfig when idErr is nil.
+
+        Test coverage: table-driven tests on LoadIdentityConfig directly (happy
+        path, ErrNotExist fallback, non-ErrNotExist fail-closed, nil identity),
+        table-driven tests on loadConfigForCmd (identity-wins, idErr-ignores-id,
+        explicit-flag-wins, absent-falls-back), and -- per the contract's
+        explicit ask for a test that guards the actual wiring, not just the
+        extracted helper -- six doctorCmd/statusCmd-level tests that drive the
+        commands through rootCmd.Execute(), the real CLI entry point, with a
+        constructed temp $HOME and a beadle default-identity file. These assert
+        the reported config path/status against the identity-scoped file and
+        would fail if either command's RunE reverted to always loading
+        DefaultConfigPath(), which the extracted-helper-only tests from round 1
+        did not catch.
+
+        make check is green (shellcheck, go vet, staticcheck, markdownlint,
+        go test -race -count=1 ./...). internal/daemon/handler.go is untouched.
+        Everything committed to the branch locally (not pushed); no PR opened.

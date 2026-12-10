@@ -1,0 +1,41 @@
+results:
+    - mission: m-2026-08-29-003
+      round: 1
+      created_at: "2026-08-29T11:50:42Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: cmd/beadle-email/admin_cmd.go
+          added: 39
+          removed: 26
+        - path: cmd/beadle-email/admin_cmd_test.go
+          added: 103
+          removed: 0
+      evidence:
+        - name: make check (shellcheck, go vet, staticcheck, markdownlint, go test -race -count=1 ./...)
+          status: pass
+        - name: extracted resolveIdentityConfig(id, idErr, fallbackPath) mirroring statusCmd's precedence, reused from both doctorCmd and statusCmd
+          status: pass
+        - name: doctorCmd reuses its existing id/idErr from the earlier identity check (admin_cmd.go ~L160-173) rather than re-resolving
+          status: pass
+        - name: doctor's config Detail reports usedConfigPath, matching status's usedConfigPath field
+          status: pass
+        - name: 'TestResolveIdentityConfig (table-driven): identity config present/valid used; identity config absent falls back; identity resolution error falls back'
+          status: pass
+        - name: 'TestResolveIdentityConfig_FallbackLoadErrorPropagates: neither identity nor fallback config load, error propagates'
+          status: pass
+        - name: 'manual smoke test: built binary, fake $HOME with identity-scoped email.json + default-identity file; doctor reported the identity-scoped config path, matching status''s resolution'
+          status: pass
+      prose: |
+        doctorCmd previously always loaded email.DefaultConfigPath() via the
+        --config flag default, ignoring the per-identity config statusCmd already
+        resolves — so doctor could report a stale or wrong config path/health
+        while status reported the real one. Ported statusCmd's identity-config
+        fallback into doctorCmd, then extracted the shared precedence into
+        resolveIdentityConfig so both commands call one implementation instead of
+        two copies of the same branching. doctorCmd reuses the id/idErr it already
+        computes for its own "identity" check rather than resolving twice.
+        Table-driven tests cover the three fallback cases the contract named plus
+        the fallback-load-error path, and a manual CLI run against a constructed
+        fake $HOME confirms doctor's reported config path matches status's.

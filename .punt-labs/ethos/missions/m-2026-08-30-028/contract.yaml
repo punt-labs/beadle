@@ -1,0 +1,31 @@
+mission_id: m-2026-08-30-028
+status: closed
+type: implement
+created_at: "2026-08-30T17:08:16Z"
+updated_at: "2026-08-30T17:11:40Z"
+closed_at: "2026-08-30T17:11:40Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T17:08:16Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs: {}
+write_set:
+    - .tmp/claude-session-count.txt
+success_criteria:
+    - Count how many Claude Code processes are currently running on this machine (e.g. `pgrep -fc claude` or equivalent, excluding your own process if you can identify it) and write the integer count as the sole content of .tmp/claude-session-count.txt.
+budget:
+    rounds: 1
+    reflection_after_each: false
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    This is a live smoke test of beadle-daemon's WorkerSpawner.Run
+    (internal/daemon/spawner.go) -- the exact subprocess-launch mechanism
+    the daemon uses to run a Claude Code worker for a mission, invoked here
+    directly via a scratch driver rather than through a real inbound email
+    trigger. Purpose: prove the launch mechanism actually works end to end,
+    nothing more. Do only the success criterion above.

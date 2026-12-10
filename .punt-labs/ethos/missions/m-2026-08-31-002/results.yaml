@@ -1,0 +1,172 @@
+results:
+    - mission: m-2026-08-31-002
+      round: 1
+      created_at: "2026-08-31T02:30:11Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/testenv/ethos.go
+          added: 95
+          removed: 0
+        - path: internal/daemon/harness_test.go
+          added: 166
+          removed: 0
+        - path: internal/daemon/pipeline_test.go
+          added: 83
+          removed: 69
+        - path: .github/workflows/test.yml
+          added: 6
+          removed: 0
+        - path: Makefile
+          added: 6
+          removed: 2
+        - path: docs/TESTING.md
+          added: 73
+          removed: 0
+      evidence:
+        - name: make check (lint, lint-strict, vulncheck, docs, test -- zero suppressions)
+          status: pass
+        - name: go test -race -count=1 ./... (full suite, 597 top-level Test funcs vs 595 baseline)
+          status: pass
+        - name: gate 4 negative control demonstrated to FAIL when the contract is valid (deleted the corruption line, ran TestBuildStageContract_RealEthosCLIRejectsMalformedContract, observed FAIL, reverted)
+          status: pass
+        - name: gate 1 negative demonstrated to FAIL when the trust guard is disabled (sed-patched handler.go's verifyTrust check to `if false && ...`, ran the gate-1 subtest, observed FAIL, reverted via git checkout)
+          status: pass
+        - name: gate 2 negative demonstrated to FAIL when the permission guard is disabled (same technique on the x-permission check)
+          status: pass
+        - name: gate 3 negative demonstrated to FAIL when the guard is disabled (sed-patched classifyStatusLines' NO_PUBKEY case to `case false && ...`, ran TestVerifySignature's wrong-key subtest, observed FAIL, reverted)
+          status: pass
+        - name: no test mutates the real ~/.punt-labs/ethos tree (sha256sum snapshot of every file before/after two separate full `go test -race -count=1 ./...` runs, zero diff both times)
+          status: pass
+        - name: IsolateEthos genuinely strips an ETHOS_* var (throwaway probe test set ETHOS_PROBE_VAR, called IsolateEthos, asserted os.LookupEnv reports absent -- removed before commit)
+          status: pass
+        - name: zero t.Skip in the new/touched tests; missing ethos/gpg fail with install remedy (ethosOrFatal / daemontest.EthosOrFatal / inline gpg exec.LookPath checks)
+          status: pass
+      open_questions:
+        - 'Write-set deviation (necessary, not discretionary): internal/testenv/daemon.go as specified is impossible -- daemontest''s SignCommand/FakeSpawner must import internal/daemon (daemon.Command, daemon.Spawner, daemon.WorkerResult), and internal/daemon''s own white-box _test.go files already import internal/testenv, so a daemon.go inside testenv closes ''import cycle not allowed in test'' (confirmed by trial build, error preserved in session transcript). Fix: created internal/daemontest/ (a new package, matching the ratified design doc''s own original ''daemontest'' proposal) instead of internal/testenv/daemon.go. For the identical reason, internal/daemon/harness_test.go could not be `package daemon` as the design assumed -- daemontest itself imports daemon, so ANY package-daemon test file importing daemontest hits the same cycle. harness_test.go is therefore `package daemon_test` (external), which cost a small, explicitly-commented duplication: the RFC822/PGP-message builders and the ethos-or-fatal check exist once in daemontest (for daemon_test''s use) and once already in package daemon''s own handler_test.go/pipeline_test.go (unreachable across the package boundary either way) -- both documented in code comments.'
+        - 'Write-set deviation (necessary): internal/testenv/env.go''s New() had to be edited to call IsolateEthos(t) first and reuse its returned scratch $HOME, or every testenv.New() caller would get NO ethos isolation at all -- IsolateEthos was in the write set but wiring it in was not listed as touching env.go. Minimal, single-purpose edit (doc comment + 3 lines).'
+        - 'Write-set deviation (necessary): .golangci.yml gained internal/daemontest in its existing G204 (gosec) path-exclusion regex, matching the same rationale already stated there for internal/testenv and internal/daemon (gpg invoked with an explicit arg list, never shell=true). Without it lint-strict fails on daemontest''s exec.Command(gpgBin, ...) calls, which are structurally identical to code already exempted in the same file.'
+        - 'Gate 3''s and gate 4''s negative cases are NOT driven through OnNewMail -- gate 3''s lives in the pre-existing TestVerifySignature (signature_test.go, untouched), gate 4''s negative lives in the new standalone TestBuildStageContract_RealEthosCLIRejectsMalformedContract (pipeline_test.go). This matches the ratified design''s own explicit scoping ("Gate 3''s scope" and "Gate 4''s existing test" sections) rather than duplicating them inside the combined e2e test -- flagging so the criterion "driven through the real OnNewMail entry point" is read the way the design intended: OnNewMail carries gates 1+2 (both cases) and gates 3+4''s POSITIVE case; gates 3+4''s negatives are covered elsewhere by design, not omitted.'
+      prose: |
+        Implemented docs/daemon-test-harness.md's design end to end. All four
+        gates are covered with their negative cases; TestOnNewMail_EndToEnd
+        drives gates 1 and 2 (both directions) plus gates 3 and 4's positive
+        case together through the real OnNewMail entry point, bypassing Poller
+        entirely per the design (OnNewMail + Stop(), no sleep). Gate 3's three
+        negative sub-cases (unsigned, wrong-key, expired-key) were already
+        covered by the pre-existing TestVerifySignature and needed no changes;
+        gate 4 gained a new negative control, TestBuildStageContract_RealEthosCLIRejectsMalformedContract,
+        which I demonstrated can actually fail (not tautological) by temporarily
+        restoring contract validity and watching it fail, then reverting.
+
+        The one substantive discovery beyond the design: internal/testenv cannot
+        import internal/daemon without creating a real Go import cycle, because
+        internal/daemon's own white-box test files already import internal/testenv.
+        This was empirically confirmed (not assumed) via a throwaway probe file
+        and `go vet`'s literal "import cycle not allowed in test" error. The fix
+        -- a separate internal/daemontest package, and internal/daemon/harness_test.go
+        as an external `package daemon_test` rather than white-box `package daemon`
+        -- is a direct, minimal-blast-radius consequence of that constraint, and
+        happens to match the design doc's OWN originally-proposed package split
+        (it names "internal/daemontest" explicitly in its "Decision: split by
+        reuse potential" section) even though the mission's write-set named
+        internal/testenv/daemon.go instead. I did not silently follow the
+        write-set into a broken build; I verified the constraint, chose the path
+        the design itself had already reasoned through, and am flagging the
+        three resulting file-list deviations (open_questions above) for your
+        explicit sign-off rather than treating "I deviated for a documented
+        reason" as self-authorizing.
+
+        A second, smaller pitfall surfaced and was fixed during implementation:
+        testenv.New() already calls IsolateEthos internally now (first line),
+        so a caller must never call testenv.IsolateEthos(t) a second time in the
+        same test -- doing so redirects $HOME to a second, unrelated scratch
+        directory and strands the beadle identity/config files the first call's
+        New() already wrote. I hit this myself (email.json "no such file"
+        failures), diagnosed it by instrumenting IsolateEthos with a temporary
+        stderr print showing $HOME jump from scratch-dir 001 to 006 between the
+        two calls, fixed it, and left a comment at the call site in
+        harness_test.go warning the next person off the same mistake.
+
+        Everything is committed incrementally per the mission's discipline; every
+        commit passed `make check`. Full make check (lint, lint-strict, vulncheck,
+        docs, go test -race -count=1 ./... including `tools-ethos`) is green with
+        zero suppressions. `~/.punt-labs/ethos` is provably unmutated by the test
+        run (sha256 snapshot diff, twice).
+    - mission: m-2026-08-31-002
+      round: 2
+      created_at: "2026-08-31T03:06:37Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/testenv/ethos.go
+          added: 23
+          removed: 0
+        - path: internal/daemon/pipeline_test.go
+          added: 11
+          removed: 31
+        - path: docs/TESTING.md
+          added: 25
+          removed: 8
+      evidence:
+        - name: make check (lint, lint-strict, vulncheck, docs, test -- zero suppressions), run after every commit
+          status: pass
+        - name: go test -race -count=1 ./... (full suite, green)
+          status: pass
+        - name: grep -rn 't.Skip\|t.Skipf' internal/daemon/*.go -- zero real call sites, only two comments describing their absence
+          status: pass
+        - name: no test mutates the real ~/.punt-labs/ethos tree (sha256 snapshot diff before/after a full run, taken again after every round-2 commit)
+          status: pass
+      open_questions:
+        - 'Same write-set caveat as round 1, now larger: this round''s real diff also touches internal/daemon/handler_test.go, internal/daemon/signature_test.go, and internal/daemon/runner_test.go (all outside the formal write-set, which `ethos mission show` still lists as the original round-1 set -- it was never expanded via a write-set command, only narrated as in-scope in chat) plus internal/daemontest/daemontest.go and internal/testenv/gpg.go (same daemontest/testenv split as round 1, further slimmed this round). files_changed above declares only the three formally-listed paths this round actually touched; the full round-2 diff is in commits 7e97ee0, fbab4cd, 6505774, 44965cc on this branch.'
+        - 'Resolution chosen for the coordinator''s round-2 counterexample (runner_test.go:35''s t.Skipf on a missing system utility): converted to t.Fatalf, not scoped-and-named. Checked every setupWhitelist call site in runner_test.go and pipeline_edge_test.go -- the full binary set is {echo, cat, false, sleep, dd, env, tr}, all POSIX utilities present on every supported platform (darwin/linux) and this repo''s own ubuntu-latest CI runner. None is optional on a supported platform, so t.Fatalf is safe and internal/daemon''s zero-t.Skip claim is now true without qualification.'
+      prose: |
+        rsc independently reproduced the import cycle and confirmed gates 2/3/4's
+        negative-case fail-when-disabled property in round 1; not re-verified
+        here since round 2 touched none of that logic.
+
+        Round 2 fixes, in commit order:
+
+        1. (7e97ee0) Converted the four gpg t.Skip sites the round-1 rejection
+           named: handler_test.go's three inline checks now route through
+           signature_test.go's gpgBinary helper (fixed once, not four times),
+           which itself converts to t.Fatalf.
+
+        2. (fbab4cd) docs/TESTING.md: kept "no t.Skip, ever" as the repo-wide
+           standard rather than narrowing it to internal/daemon, and cited
+           beadle-hi4n for the eleven still-skipping sites in internal/pgp and
+           internal/email. Also fixed gate 4's negative-control framing (it
+           catches a PATH misconfiguration or swallowed error, not broken
+           $HOME/$ETHOS_REPO_ROOT isolation -- a required-field check never
+           consults the identity graph) in both TESTING.md and the test's own
+           doc comment.
+
+        3. (6505774) Non-blocking refactor: moved EthosVersion/EthosOrFatal,
+           GenOwnerKey, BuildPGPSignedMessage, and BuildTrustedMessage from
+           daemontest into testenv, since none of the four need
+           internal/daemon. daemontest now holds only SignCommand and
+           FakeSpawner, its true daemon-dependent core. pipeline_test.go drops
+           its own ethosOrFatal/ethosVersionForTests copies in favor of
+           testenv.EthosOrFatal, collapsing the three-way EthosVersion
+           duplication to two (testenv.EthosVersion, Makefile's ETHOS_VERSION)
+           -- the unavoidable floor, since one lives in Go and one in Make.
+           Declined to collapse further by adding a version constant to
+           internal/daemon's production code: that leaks a test-tooling
+           version pin into the production package's public surface to save a
+           string that only ever appears in an error message.
+
+        4. (44965cc) The coordinator's round-2 counterexample:
+           runner_test.go:35's t.Skipf on a missing system utility, inside
+           internal/daemon, undiscussed by the "no t.Skip, ever" claim's
+           internal/daemon carve-out. Verified the full binary set across
+           every setupWhitelist call site is base POSIX utilities guaranteed
+           on every supported platform and this repo's CI runner -- converted
+           to t.Fatalf rather than scoped-and-named, since no entry is
+           genuinely optional. internal/daemon now has zero t.Skip/t.Skipf
+           call sites (grep-confirmed, only two comments mention the term).
+
+        ~/.punt-labs/ethos snapshotted before/after a full `go test -race
+        -count=1 ./...` run following every round-2 commit: zero diff each
+        time. Full make check green after every commit, zero suppressions.

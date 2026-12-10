@@ -1,0 +1,42 @@
+mission_id: m-2026-08-31-005
+status: escalated
+type: implement
+created_at: "2026-08-31T13:37:35Z"
+updated_at: "2026-08-31T14:09:08Z"
+closed_at: "2026-08-31T14:09:08Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-31T13:37:35Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-7gm
+write_set:
+    - cmd/beadle-daemon/main.go
+    - cmd/beadle-daemon/init_cmd.go
+    - cmd/beadle-daemon/init_cmd_test.go
+    - cmd/beadle-daemon/sign_cmd.go
+    - cmd/beadle-daemon/sign_cmd_test.go
+    - cmd/beadle-daemon/main_test.go
+    - internal/daemon/templates.go
+    - internal/daemon/templates_test.go
+    - internal/daemon/spawner.go
+    - internal/daemon/spawner_test.go
+    - examples/recipes/sysreport.yaml
+    - examples/recipes/docs-ask.yaml
+    - examples/recipes/README.md
+    - scripts/beadle-sysreport
+success_criteria:
+    - beadle-daemon init writes ~/.punt-labs/beadle/daemon.json naming an authorizer key, resolved from an ethos handle or a literal fingerprint; refuses to clobber an existing file without --force
+    - beadle-daemon sign <file> canonicalizes via daemon.CanonicalCommandBytes (the SAME function verification uses, never a reimplementation), signs with the system keyring, writes the signature back into the YAML, then calls VerifySignature on the result and fails loudly if the round-trip does not verify
+    - MCPServerConfig supports http transport (Type/URL/Headers) with omitempty so existing stdio entries emit exactly command+args as before -- byte-identical output for ethos/beadle-email/biff
+    - context7 registered as an http server; CONTEXT7_API_KEY reaches the worker through the spawner env allowlist and is never written to a log or an error message
+    - examples/recipes/sysreport.yaml is a cli-runner recipe invoking beadle-sysreport; scripts/beadle-sysreport emits JSON with free disk and CPU load and passes shellcheck
+    - examples/recipes/docs-ask.yaml is a claude-runner recipe requesting the context7 MCP server, with an args entry for the question
+    - 'tests cover: init happy path, init refusing to clobber, sign round-trip, sign rejecting a tampered file, http-vs-stdio config emission, and unknown-server rejection'
+    - make check passes; commit incrementally -- one commit per logical step, each passing make check, never more than 30 minutes uncommitted
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2

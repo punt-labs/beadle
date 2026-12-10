@@ -1,0 +1,89 @@
+results:
+    - mission: m-2026-10-21-005
+      round: 1
+      created_at: "2026-10-21T09:45:13Z"
+      author: adb
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: .claude/hooks/no-push-to-main.sh
+          added: 138
+          removed: 16
+        - path: .claude/hooks/no-push-to-main_test.sh
+          added: 87
+          removed: 3
+        - path: CHANGELOG.md
+          added: 21
+          removed: 1
+      evidence:
+        - name: 'probe (a): git -C <main-checkout> push from a feature-worktree cwd -- denied'
+          status: pass
+        - name: 'probe (b): git -C <feature-worktree> push origin feat/example from the main-checkout cwd -- allowed'
+          status: pass
+        - name: 'probe (c): cd <main-checkout> && git push from the worktree cwd -- denied'
+          status: pass
+        - name: cd <feature-worktree> && git push origin feat/example from the main-checkout cwd -- allowed
+          status: pass
+        - name: relative -C path (../repo from a worktree cwd), bare push, resolved against cwd -- denied
+          status: pass
+        - name: relative cd path (../wt-feat from the main-checkout cwd), bare push, resolved against cwd -- allowed
+          status: pass
+        - name: payload cwd a non-repo directory, plain push -- denied, fail closed
+          status: pass
+        - name: detached HEAD in a temp repo, plain push -- denied, fail closed
+          status: pass
+        - name: 'all 7 F5 scenarios run under both jq and no-jq PATHs: 14 cases, 0 failures'
+          status: pass
+        - name: all 30 pre-existing cases (from mission m-2026-10-21-001) still pass unmodified alongside the new ones
+          status: pass
+        - name: 'no-push-to-main_test.sh: 46 cases total (23 scenarios x jq/no-jq, plus 2 standalone fail-safe probes), 0 failures'
+          status: pass
+        - name: 'header comment states scope honestly: destination-ref check named as the primary gate working from any directory, branch check named as the second line for a bare push with no refspec'
+          status: pass
+        - name: 'regression check: ordinary cd-containing compound commands with no git push anywhere remain unaffected (command-position check exits before any cd-scanning runs) -- confirms the rejected remedy (deny every command containing cd) was not implemented'
+          status: pass
+        - name: 'shellcheck on both hook scripts: zero findings'
+          status: pass
+        - name: 'make check (full gate, run after each of the 2 commits in this mission''s scope): zero issues, zero vulnerabilities, 0 markdownlint issues, all Go tests pass with -race'
+          status: pass
+        - name: CHANGELOG.md Fixed entry for beadle-fc6o extended with the relative-path and last-cd-governs sentence
+          status: pass
+      open_questions:
+        - The branch-resolution fix and its first CHANGELOG sentence (commits c30795a, bb3c91b) were authored and landed on this same branch before this mission's contract existed, in direct response to the F5 addendum raised against mission m-2026-10-21-001 after that mission had already closed. A factual correction was filed against m-2026-10-21-001 documenting that work. This mission's own two commits (6d723ff, 0c9421e) add the test coverage and CHANGELOG detail this mission's success criteria specifically call for -- the four test cases the correction had not yet covered (cd-to-feature-worktree allow, relative -C deny, relative cd allow) plus the last-cd-governs/relative-path CHANGELOG sentence. Flagging this timeline so the leader can decide whether to fold the two pre-mission commits into this mission's record or let the correction stand as their record of truth; either way all of this mission's success criteria are independently satisfied by the full commit set on the branch.
+      prose: |
+        All of mission m-2026-10-21-005's success criteria are satisfied by
+        the current state of fix/push-guard-worktree:
+
+        The scope-resolution fix itself (-C/cd detection, relative-path
+        resolution via bash's own cd semantics, last-cd-governs, fail-closed
+        on an unenterable directory or an empty branch read, and the honest
+        header comment) was implemented in commit c30795a in direct response
+        to the F5 finding, with its CHANGELOG sentence in bb3c91b -- both
+        landed before this mission's contract was created, since F5 was
+        originally raised as an addendum to mission m-2026-10-21-001's scope
+        and I was mid-fix when that mission closed and m-2026-10-21-005 was
+        opened as its formal continuation. I filed a factual correction
+        against m-2026-10-21-001 documenting that work at the time.
+
+        This mission's own contribution is the four test cases its success
+        criteria specifically enumerate that the correction's test suite did
+        not yet cover: `cd <feature-worktree> && git push origin
+        feat/example` from the main-checkout cwd (allow -- the cd mirror of
+        the existing -C allow case), a relative -C path resolved against cwd
+        with a bare push (deny, branch check only), a relative cd path
+        resolved against cwd with a bare push (allow, branch check only),
+        and a CHANGELOG sentence making the relative-path/last-cd-governs
+        behavior explicit rather than only implicit in "the push invocation's
+        own -C/cd target." All four were verified against the existing
+        implementation (no code change was needed for the test cases
+        themselves -- bash's own cd already resolves relative paths against
+        the current directory, so the branch-resolution chain handled them
+        correctly as soon as c30795a landed); the CHANGELOG sentence is a
+        genuine addition.
+
+        Two commits in this mission's scope, both passing the full `make
+        check` before landing: the four test cases (test-first, per the
+        contract), then the CHANGELOG clarification. 46 cases total, 0
+        failures, covering every scenario named in both m-2026-10-21-001's
+        F5 addendum and m-2026-10-21-005's own success criteria list. Did not
+        push the branch or touch PRs, per the contract.

@@ -1,0 +1,113 @@
+results:
+    - mission: m-2026-08-29-007
+      round: 1
+      created_at: "2026-08-29T13:24:03Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: CHANGELOG.md
+          added: 35
+          removed: 9
+        - path: cmd/beadle-email/email_cmd.go
+          added: 24
+          removed: 10
+        - path: cmd/beadle-email/email_cmd_test.go
+          added: 54
+          removed: 2
+        - path: internal/email/config.go
+          added: 5
+          removed: 1
+        - path: internal/email/config_test.go
+          added: 4
+          removed: 1
+        - path: internal/email/poller.go
+          added: 20
+          removed: 1
+        - path: internal/email/poller_test.go
+          added: 42
+          removed: 0
+        - path: internal/mcp/identity_tools.go
+          added: 5
+          removed: 8
+        - path: internal/mcp/identity_tools_test.go
+          added: 58
+          removed: 0
+        - path: internal/mcp/poll_tools.go
+          added: 12
+          removed: 1
+        - path: internal/mcp/poll_tools_test.go
+          added: 19
+          removed: 0
+      evidence:
+        - name: make check
+          status: pass
+        - name: go test -race -count=1 ./...
+          status: pass
+      prose: |
+        All seven success criteria addressed, each as its own commit on
+        fix/doctor-identity-config-fallback:
+
+        1. resolveConfig (cmd/beadle-email/email_cmd.go) is now flag-aware: it
+           takes *cobra.Command, and when cmd.Flags().Changed("config") is true,
+           loads explicitPath directly via email.LoadConfig, skipping
+           identity-config lookup entirely -- matching doctor/status's
+           loadConfigForCmd precedence. All 8 call sites (list, search, read,
+           send, reply, move, mark, folders) updated to pass cmd through.
+
+        2. internal/email/poller.go's loadConfig and internal/mcp/poll_tools.go's
+           setPollInterval no longer call the panicking email.DefaultConfigPath()
+           as an eager LoadIdentityConfig argument. Both now build the fallback
+           path via the non-panicking paths.DataDir() + filepath.Join, returning a
+           clean error on a HOME-resolution failure instead of panicking. Verified
+           with tests that set HOME="" and assert.NotPanics while asserting an
+           error is returned (poller_test.go, poll_tools_test.go).
+
+        3. internal/mcp/identity_tools.go's switch-identity preflight now uses
+           paths.IdentityConfigPath(id.Email) instead of hand-rolling
+           filepath.Join(beadleDir, "identities", id.Email, "email.json"), and
+           logs (h.logger.Warn) a paths.DataDir() resolution failure instead of
+           discarding it with beadleDir, _ := paths.DataDir().
+
+        4. email.LoadIdentityConfig's error wrap for a corrupt identity config no
+           longer double-names the path: "identity config: %w" instead of
+           "identity config %s: %w" (LoadConfig's own "parse config %s: %w" or
+           "read config %s: %w" already carries the path).
+
+        5. email.LoadIdentityConfig's usedPath is now consistently the path that
+           was actually attempted on every branch, including error branches
+           (previously "" on the corrupt-identity branch vs fallbackPath on the
+           fallback-load-failure branch). config_test.go's pinned tests updated
+           to match, plus a new assertion that the path is named exactly once in
+           the wrapped error.
+
+        6. Two diagnostics restored: (a) resolveConfig now logs
+           "identity config absent, using explicit config" when
+           email.LoadIdentityConfig's usedPath equals explicitPath (i.e. it fell
+           back because the identity config was simply absent), matching the
+           style of the other three soft-fallback branches it already logs; (b)
+           poller.go's loadConfig wraps a fallback-load failure specifically with
+           "default config: %w" (distinguished via usedPath == fallbackPath),
+           restoring the pre-round-2 debuggability.
+
+        7. CHANGELOG.md's existing "list/search/.../folders fail closed" entry
+           extended to disclose the -c/--config fix now covers those 8 commands,
+           plus two new entries for the panic-avoidance fix and the
+           switch_identity preflight path fix.
+
+        make check is green (gofmt, vet, staticcheck, markdownlint, go test -race
+        -count=1 ./...) after every commit. New/changed tests:
+        TestResolveConfig_ExplicitFlagSkipsIdentityLookupEntirely,
+        TestFoldersCmd_ExplicitConfigFlagSkipsIdentityLookup (wiring-level, via
+        the real folders command, proving an explicit -c reaches the dial step
+        rather than failing on a corrupt identity config),
+        TestPoller_LoadConfig_DataDirFailureErrorsNotPanics,
+        TestPoller_LoadConfig_FallbackLoadFailureWrapped,
+        TestSetPollInterval_DataDirFailureErrorsNotPanics,
+        TestSwitchIdentity_WarnsWhenIdentityConfigAbsent,
+        TestSwitchIdentity_NoWarningWhenIdentityConfigPresent,
+        TestSwitchIdentity_DataDirFailureDoesNotPanic.
+
+        internal/daemon/handler.go was left untouched, as instructed (out of
+        scope again this round; already carries its clarifying doc comment from
+        commit 02c627c). All edits stayed within the contract's write_set.

@@ -1,0 +1,176 @@
+results:
+    - mission: m-2026-08-30-006
+      round: 1
+      created_at: "2026-08-30T03:43:29Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/daemon/command.go
+          added: 0
+          removed: 7
+        - path: internal/daemon/command_test.go
+          added: 0
+          removed: 6
+        - path: internal/daemon/signature.go
+          added: 301
+          removed: 0
+        - path: internal/daemon/signature_test.go
+          added: 422
+          removed: 0
+        - path: internal/pgp/expiry.go
+          added: 57
+          removed: 21
+        - path: internal/pgp/expiry_test.go
+          added: 114
+          removed: 0
+      evidence:
+        - name: go build ./...
+          status: pass
+        - name: go vet ./...
+          status: pass
+        - name: gofmt -s -l . (empty output)
+          status: pass
+        - name: go run honnef.co/go/tools/cmd/staticcheck@v0.8.1 ./...
+          status: pass
+        - name: golangci-lint run ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: go test -race -count=1 ./... (full repo)
+          status: pass
+        - name: make check (full repo)
+          status: fail
+      open_questions:
+        - 'make check fails repo-wide on a pre-existing gosec finding (G204 x2) in internal/secret/keychain_linux.go:110,128 — outside this mission''s write-set (internal/daemon/, internal/pgp/) and untouched by any commit in this mission. Confirmed independent of this work: golangci-lint run ./internal/secret/... fails identically with zero changes staged, and the file has no git history since #93. go vet, staticcheck, golangci-lint, and go test -race all pass with zero issues when scoped to internal/daemon and internal/pgp, and pass for the full repo except this one lint-strict finding. Recommend triaging internal/secret/keychain_linux.go as a separate, unrelated fix — either by the leader directly or a follow-up bead — since it blocks `make check` for every PR against this branch, not just this one.'
+      prose: |
+        Implemented VerifySignature per docs/gpg-signature-verification.md (DES-034),
+        exactly as designed, with zero deviation from the closed design:
+
+        1. pgp.CheckKeyExpiry gained a Homedir functional option (internal/pgp/expiry.go).
+           With no options, behavior is byte-for-byte identical to before — sign.go's
+           two existing callers needed zero changes, confirmed by the full pgp test
+           suite passing unchanged.
+        2. daemon.VerifySignature(cmd *Command, gpgBinary, ownerKeyID string) error
+           replaces the hard-coded nil stub (internal/daemon/signature.go). Full flow:
+           validate ownerKeyID as a 40-hex fingerprint, reject an empty cmd.Signature,
+           canonicalize via CanonicalCommandBytes, import only ownerKeyID into a fresh
+           isolated GNUPGHOME under /tmp/bg-*, assert exactly one key with that exact
+           fingerprint landed there, check its expiry against the same isolated
+           homedir, then classify gpg --verify --status-fd 1 output (LC_ALL=C pinned)
+           through a closed-world switch.
+        3. daemon.CanonicalCommandBytes(cmd *Command) ([]byte, error) is the one
+           function both a signer and VerifySignature call — no duplicated
+           "marshal with Signature cleared" logic. Round-trip tested against two
+           fixtures whose output_schema map keys decode in different source order,
+           asserting byte-identical canonical output.
+        4. Key-identifier validation: a `^[0-9A-Fa-f]{40}$` regex check runs before
+           any gpg subprocess is spawned. Tested against short IDs, long IDs, email
+           addresses, 0x-prefixed, too-short, too-long, and empty inputs.
+        5. Post-import ambiguity guard: countOwnerKeyMatches + assertSingleOwnerKey
+           mirror pgp.parseColonExpiry's own ambiguity check (internal/pgp/expiry.go:60-62).
+           Tested directly against fabricated --with-colons fixtures — a real
+           full-fingerprint collision is cryptographically infeasible to construct,
+           the same reason pgp's own "multiple pub records" test uses a fabricated
+           fixture rather than two real colliding keys.
+        6. SignatureError{Reason, Detail} with the four exact reasons named in the
+           design. classifyStatusLines is a closed-world switch with a default arm
+           that always returns non-nil — proven by a test that feeds an unrecognized
+           status keyword directly into it. NO_PUBKEY precedence over a co-occurring
+           ERRSIG is verified against REAL gpg output (captured by hand before
+           writing the parser: gpg emits ERRSIG then NO_PUBKEY, in that order, for a
+           missing signer key) and tested in both line orders to prove the switch's
+           flag-based design is order-independent, not "last line wins."
+        7. parseColonExpiry now also inspects sub: records for a signing capability
+           ("s" in the capabilities field) and requires any signing-capable subkey to
+           carry its own non-empty, non-zero expiry. Field indices (expiry at column
+           6, capabilities at column 11, both 0-indexed) were verified against real
+           `gpg --with-colons` output from an actual generated keypair with a
+           quick-added ed25519 signing subkey — not guessed from prose, per the
+           mission's explicit instruction.
+
+        Scope discipline: VerifySignature has zero callers; loadCommand is
+        untouched, per the design's explicit deferral to beadle-9zh. No file
+        outside internal/daemon/ and internal/pgp/ was modified.
+
+        Every GPG homedir in every new test is created via
+        os.MkdirTemp("/tmp", "bg-*"), never .tmp/, per docs/TESTING.md's
+        socket-path-limit note. All new tests run under -race -count=1.
+
+        Commits (in order): the closed design doc (cherry-picked from
+        fix/gpg-signature-verification onto this worktree's branch so the
+        design was available to implement against), the Homedir option +
+        subkey expiry extension, the VerifySignature implementation, and a
+        test-consolidation commit that reshapes five separate top-level
+        VerifySignature tests into one table-driven test per the mission's
+        explicit testing-requirements wording.
+    - mission: m-2026-08-30-006
+      round: 2
+      created_at: "2026-08-30T03:59:16Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: internal/daemon/signature.go
+          added: 10
+          removed: 1
+        - path: internal/daemon/signature_test.go
+          added: 24
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: go test -race -count=1 -run TestVerifyDetachedSignature_ExecStartFailure ./internal/daemon/... -v
+          status: pass
+        - name: go vet ./...
+          status: pass
+        - name: go run honnef.co/go/tools/cmd/staticcheck@v0.8.1 ./...
+          status: pass
+        - name: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run ./internal/daemon/...
+          status: pass
+        - name: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+          status: pass
+        - name: make docs
+          status: pass
+      prose: |
+        Fixed verifyDetachedSignature (internal/daemon/signature.go) per the
+        round-1 should-fix finding: `_ = cmd.Run()` discarded the error
+        unconditionally, so a genuine exec-start failure (gpg binary not on
+        $PATH) fell through to classifyStatusLines("") and was misclassified
+        as a *SignatureError{Reason: ReasonInvalid} instead of the unwrapped
+        operational error VerifySignature's own doc comment promises.
+
+        Fix: capture cmd.Run()'s error and check it with errors.As against
+        *exec.Error before calling classifyStatusLines. gpg's config default
+        is a bare name ("gpg"), resolved via exec.LookPath -- LookPath
+        failure is exactly the case Go's os/exec surfaces as *exec.Error, so
+        that is the realistic failure mode this guards. Any other outcome
+        (nil error, or *exec.ExitError from gpg exiting non-zero on a bad
+        signature -- the normal case) falls through to classifyStatusLines
+        unchanged.
+
+        Added TestVerifyDetachedSignature_ExecStartFailure: calls
+        verifyDetachedSignature directly with a bare binary name guaranteed
+        absent from $PATH, and asserts via errors.As that the returned error
+        is NOT a *SignatureError and IS (wraps) an *exec.Error. Verified by
+        hand first against an absolute nonexistent path -- that produces a
+        *fs.PathError from fork/exec, not *exec.Error, since exec.Command
+        only invokes LookPath (and only produces *exec.Error) for a bare name
+        with no path separators. Switched the test to a bare name to match
+        the real gpgBinary config default and to actually exercise the fixed
+        branch.
+
+        Re-ran the full internal/daemon and internal/pgp suites (-race
+        -count=1): all pass, including every existing VerifySignature
+        subtest (GOODSIG, BADSIG/ERRSIG/REVKEYSIG, NO_PUBKEY, key-expired,
+        ambiguous-key, invalid-fingerprint) -- confirming gpg exiting
+        non-zero on a bad signature still classifies via classifyStatusLines
+        exactly as before.
+
+        Environmental note per the mission brief: `make check`'s lint-strict
+        step continues to show gosec G204 findings on files outside my
+        write-set (this round: internal/pgp/probe.go, internal/pgp/verify.go,
+        internal/testenv/gpg.go; varies run to run) via paths reported as
+        "../../../..." -- the nested-worktree .golangci.yml anchored-path
+        artifact the leader independently confirmed non-blocking in round 1.
+        `golangci-lint run ./internal/daemon/...` (my full write-set touched
+        this round) reports 0 issues in isolation. Did not attempt to fix it,
+        per the mission brief's explicit instruction.

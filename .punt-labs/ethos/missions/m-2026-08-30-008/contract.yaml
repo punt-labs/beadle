@@ -1,0 +1,28 @@
+mission_id: m-2026-08-30-008
+status: closed
+type: report
+created_at: "2026-08-30T02:55:46Z"
+updated_at: "2026-08-30T04:32:01Z"
+closed_at: "2026-08-30T04:32:01Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T02:55:46Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs: {}
+write_set:
+    - .tmp/review-gpg-signature-verification.md
+success_criteria:
+    - findings reported with severity and file:line references
+budget:
+    rounds: 1
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: Review the gpg-signature-verification change end-to-end
+pipeline: standard-2026-08-30-06fbd7
+depends_on:
+    - m-2026-08-30-007

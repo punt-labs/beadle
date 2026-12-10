@@ -1,0 +1,35 @@
+mission_id: m-2026-08-29-011
+status: closed
+type: implement
+created_at: "2026-08-29T13:50:13Z"
+updated_at: "2026-08-29T14:03:41Z"
+closed_at: "2026-08-29T14:03:41Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T13:50:13Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - cmd/beadle-email/install.go
+    - cmd/beadle-email/install_test.go
+    - internal/mcp/tools_test.go
+    - internal/mcp/identity_tools_test.go
+    - CHANGELOG.md
+success_criteria:
+    - 'install.go''s step 4 no longer forces doctorCmd''s -c/--config to the just-written/selected root configPath. Leader''s design decision (do not re-litigate): install''s health check must report the EFFECTIVE config -- the same identity-scoped-over-fallback precedence every other command already uses via loadConfigForCmd -- not a forced report on a specific file that may not even be the config actually in effect at runtime. Forcing -c there defeats the entire point of this multi-round fix (doctor reports what''s actually in effect): a user with an identity-scoped config would see install report OK on an irrelevant root file while every other command uses a different (possibly corrupt) one nothing just checked. Simply call doctorCmd.RunE(doctorCmd, nil) as before round 4/5''s change, with no flag forced -- doctorConfig''s own default (email.DefaultConfigPath(), i.e. the root path install ensures exists) is already the correct fallback argument to loadConfigForCmd when no identity resolves or its config is absent'
+    - 'TestInstallCmd_DoctorStepReportsJustWrittenConfig (install_test.go) is replaced/rewritten to prove the corrected behavior: when only a root config exists (no identity resolves, or identity resolution fails), install''s doctor step reports on the root configPath it just ensured exists; when an identity-scoped config ALSO exists and loads cleanly, install''s doctor step reports on THAT path instead, matching what a bare ''doctor'' invocation would report immediately after install -- i.e. install and doctor must never disagree about which config is in effect'
+    - 'the CHANGELOG.md panic-fix bullet is corrected: it currently claims the eager email.DefaultConfigPath()-as-argument pattern ''fired unconditionally on every poll tick and every tool invocation, regardless of whether the identity config succeeded'' on the fixed bug -- that eager-argument form never existed on main (email.LoadIdentityConfig doesn''t exist there); on main both call sites called LoadConfig(DefaultConfigPath()) only inside the os.ErrNotExist fallback branch, so the panic there could only fire when actually falling back, not unconditionally. Reword to describe the real, narrower main-branch risk (a HOME-resolution failure while falling back to the default config could panic instead of returning an error) rather than describing an eager-unconditional-panic that was only ever true transiently within this branch''s own round-2/3 code, never in shipped code'
+    - TestResolveIdentityAndConfig_DataDirFailureErrorsNotPanics (internal/mcp/tools_test.go) and TestSwitchIdentity_DataDirFailureDoesNotPanic (internal/mcp/identity_tools_test.go) have their doc comments reworded from 'regression guard' framing to accurately state they are characterization tests that pin current fail-clean behavior -- both were verified (by an independent reviewer, restoring pre-fix code in a scratch worktree) to already pass unchanged against the pre-fix versions of resolveIdentityAndConfig and the switch_identity preflight, because both functions already returned/guarded cleanly on a HOME/DataDir failure via an earlier check, before ever reaching the specific line that was changed. Do not delete these tests -- they still correctly assert real, current behavior; only the comments overclaim what they guard against
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Round 6 of beadle-8gq, same branch fix/doctor-identity-config-fallback, hopefully final. A sixth independent review found no blocking code defects -- the core fix across all rounds is verified correct and complete -- but surfaced one real design question round 4/5 answered without the leader''s explicit ruling (install.go''s doctor step: report the just-written file, or the effective config?), plus two documentation-accuracy findings (a CHANGELOG bullet mischaracterizing main''s behavior, and two test doc comments overclaiming what they guard). The leader has now made the install.go design call explicitly (see the first criterion) -- implement it, do not re-derive it. installCmd has no -c/--config flag of its own (verified: only --standalone), so this only affects install''s internal step-4 doctor invocation, not any user-facing flag. Two lower-priority items surfaced in review are explicitly OUT of scope for this round and will be tracked separately: TestInstallCmd_DoctorStepReportsJustWrittenConfig''s dependency on the real ''claude'' CLI being on PATH (read-only, non-corrupting, just impure), and LoadIdentityConfig''s *identity.Identity parameter shape (a plain identityEmail string would be simpler) -- do not touch either.'

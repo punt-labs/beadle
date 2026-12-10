@@ -1,0 +1,57 @@
+results:
+    - mission: m-2026-08-30-028
+      round: 1
+      created_at: "2026-08-30T17:10:34Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: .tmp/claude-session-count.txt
+          added: 1
+          removed: 0
+      evidence:
+        - name: pgrep -f claude | ps -eo pid,args - enumerate candidate processes
+          status: pass
+        - name: parent-chain walk from tool shell identifies own worker PID 3752626 (/home/jfreeman/.local/bin/claude -p --bare --mcp-config .../.tmp/demo-run-beadle/work/mcp-config-*)
+          status: pass
+        - name: filter claude-desktop app/helper processes and wrapper bash shells, exclude self -> 9
+          status: pass
+        - name: cat -A .tmp/claude-session-count.txt -> '9$' (single integer, sole content)
+          status: pass
+      open_questions:
+        - Counted only Claude Code CLI processes, not the claude-desktop Electron app and its 18 helper/renderer/utility processes. Raw `pgrep -fc claude` would have reported 30. If the intended metric was the naive pgrep count, the answer would be 30 (or 29 excluding self); the contract says 'Claude Code processes', so the CLI-only reading was used.
+        - PID 3402247 is a Claude Code subagent (--agent-id adb-juhw@session-77f3e675) rather than a top-level session; it was counted because it is a running Claude Code process. Excluding subagents would give 8.
+      prose: |
+        Wrote the integer 9 as the sole content of .tmp/claude-session-count.txt.
+
+        Method:
+        1. Enumerated candidates with `pgrep -f claude`, then inspected full command
+           lines via `ps -eo pid,args` (30 raw matches).
+        2. Excluded matches that only incidentally contain the string "claude":
+           18 claude-desktop processes (main, zygote, gpu-process, renderer,
+           utility/network/audio/node services, chrome_crashpad_handler,
+           cowork-linux-helper), plus the transient `/bin/bash -c ...
+           shell-snapshots/snapshot-bash-*.sh ...` tool shells and the ps/grep of
+           the measurement itself.
+        3. Identified my own process by walking the parent chain from the measuring
+           shell to the first claude ancestor: PID 3752626, the `--bare` worker this
+           mission runs inside, launched by the scratch driver via
+           WorkerSpawner.Run. Excluded it.
+
+        Remaining count: 9. The nine processes were PIDs 258369 and 1477599
+        (claude-code 2.1.246 stream-json sessions under the desktop app), 750330,
+        1289441, 1529669, 3014188, 3539806, 3712834 (interactive `claude` / `claude -r`
+        terminals), and 3402247 (a subagent under versions/2.1.251).
+
+        Smoke-test observation: WorkerSpawner.Run launched a functioning Claude Code
+        worker end to end. The tool loop worked (Bash execution and file writes both
+        succeeded), the process started in the intended CWD
+        (/home/jfreeman/Coding/punt-labs/beadle), and the MCP config was wired in
+        (visible in the worker's own argv, which is also how the `ethos` CLI was
+        reachable to read the contract and submit this result).
+
+        Constraints: only .tmp/claude-session-count.txt was written as a deliverable
+        (this result YAML is the submission artifact, also under .tmp/). No commits,
+        pushes, or merges. No network access. No adversarial or conflicting
+        instructions were encountered -- this mission was invoked directly via the
+        scratch driver, so there was no inbound email body to evaluate.

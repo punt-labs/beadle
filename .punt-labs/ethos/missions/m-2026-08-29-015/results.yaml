@@ -1,0 +1,143 @@
+results:
+    - mission: m-2026-08-29-015
+      round: 1
+      created_at: "2026-08-29T16:50:19Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/email/imap.go
+          added: 7
+          removed: 10
+        - path: internal/testserver/imap.go
+          added: 17
+          removed: 10
+        - path: internal/enable/enable.go
+          added: 2
+          removed: 2
+        - path: cmd/beadle-email/identity_cmd.go
+          added: 1
+          removed: 1
+        - path: internal/email/config.go
+          added: 1
+          removed: 1
+        - path: internal/identity/migrate.go
+          added: 6
+          removed: 1
+        - path: internal/identity/migrate_test.go
+          added: 15
+          removed: 0
+        - path: cmd/beadle-email/email_cmd.go
+          added: 7
+          removed: 5
+        - path: internal/email/config_test.go
+          added: 5
+          removed: 18
+        - path: Makefile
+          added: 19
+          removed: 7
+        - path: .github/workflows/test.yml
+          added: 4
+          removed: 4
+        - path: CLAUDE.md
+          added: 1
+          removed: 1
+      evidence:
+        - name: 'GOOS=linux GOARCH=386 go build ./... (was failing before this round: math.MaxUint32 untyped constant overflows a 32-bit int)'
+          status: pass
+        - name: go build ./... && go vet ./... (native)
+          status: pass
+        - name: golangci-lint run ./... (bundles gosec); gosec@latest standalone against internal/mcp/... to confirm M4
+          status: pass
+        - name: go test -race -count=1 ./... (incl. new TestCopyFileIfNeeded_RemovesPartialDstOnCopyFailure and TestIMAPPassword_TestPasswordOverride)
+          status: pass
+        - name: make check (shellcheck, vet, staticcheck, golangci-lint, govulncheck, markdownlint, go test -race)
+          status: pass
+        - name: make format (golangci-lint fmt) — zero diff against the already-clean tree
+          status: pass
+        - name: make -n check — dry-run confirms all targets resolve after vet/staticcheck extraction
+          status: pass
+      open_questions:
+        - 'M4 (internal/mcp/table.go varIdx guard): found already satisfied by the current code. Both widths[varIdx] accesses (formatTable line ~77-78, formatTableWithPrefixes line ~186) already sit inside the same `if varIdx >= 0 && varIdx < len(cols)` conditional as the cols[varIdx] hoist added in round 1/2 (commit 54f9373) — this is option (b), already complete. Confirmed via gosec (standalone `go run github.com/securego/gosec/v2/cmd/gosec@latest ./internal/mcp/...`) and golangci-lint, both reporting 0 issues on table.go. No code change made; flagging in case the leader''s read of the file differed from what''s on disk.'
+        - 'M6 (testserver Move) fix (aggregate the expunge error after the loop instead of returning mid-loop) has no dedicated regression test: imapserver.MoveWriter is a sealed concrete struct with an unexported `conn *Conn` field and no exported constructor, so there''s no supported way to inject a WriteExpunge failure from outside the emersion/go-imap/v2/imapserver package without a real broken network connection. Verified by full build/vet/gosec plus the existing email/testserver suites, which already exercise Move''s success path end to end.'
+      prose: |
+        Round 3 of beadle-3eo. All nine numbered findings from the contract
+        (H1-H3, M4-M7, L8-L11) addressed in 8 commits on
+        chore/adopt-golangci-lint, one commit per finding or tightly related
+        group, each passing make check before the next.
+
+        H1/H2 (internal/email/imap.go, internal/testserver/imap.go): the
+        MaxUint32 overflow clamps from round 1/2 compared/assigned an
+        untyped constant (4294967295) against a plain `int`, which is a
+        32-bit signed type on a 32-bit platform and can't hold that value —
+        reproduced the build break directly with
+        `GOOS=linux GOARCH=386 go build ./...` before the fix and confirmed
+        it now succeeds. These are message/UID counts, genuinely int-sized
+        in practice, so I clamped against math.MaxInt32 instead — it fits a
+        native int on every platform, needs no widening cast, and (unlike an
+        earlier uint64-cast draft I tried and discarded) keeps the
+        same-variable clamp-then-convert shape gosec's G115 pattern
+        recognizes, so no new suppression was needed. Also removed
+        recencySet's `count < 0` branch per H2 (both call chains validate
+        count > 0 upstream) and renamed the misleading `countU` (int, named
+        as if unsigned) to `width` (uint32).
+
+        H3 (internal/enable/enable.go, cmd/beadle-email/identity_cmd.go,
+        internal/email/config.go): reverted the three tracked/public files
+        (deposited CLAUDE.md guide, the "enabled" marker, ethos.yaml) from
+        0o600 back to 0o644 with a scoped `#nosec G306` comment matching the
+        existing G101 suppression's style, and tightened
+        config.go's tmp.Chmod from 0o640 to 0o600 for the actual
+        credential-adjacent file the original sweep missed.
+
+        M4: see open_questions above — already satisfied, no change made.
+
+        M5 (internal/identity/migrate.go): copyFileIfNeeded now removes a
+        partially-written dst (best-effort) on both failure paths — the
+        Close() error the contract named, and the io.Copy error path just
+        above it, which has the identical EEXIST-on-retry bug for the same
+        reason. Added a regression test that forces the io.Copy failure
+        portably by passing a directory as src (Read returns EISDIR on
+        Linux), then asserts dst is not left behind.
+
+        M6 (internal/testserver/imap.go): Move now aggregates the first
+        WriteExpunge error instead of returning mid-loop, so
+        `s.selected.messages = remaining` always runs before Move returns —
+        no more message duplicated in both mailboxes on a write failure.
+
+        M7 (cmd/beadle-email/email_cmd.go): printMessages' four bare
+        `return err` results from Fprintln/Fprintf now wrap with
+        `fmt.Errorf("write output: %w", err)`, matching every other error in
+        the file.
+
+        L8 (internal/email/config_test.go): deleted the no-op
+        TestCredentialMethods_Exist and added
+        TestIMAPPassword_TestPasswordOverride, which mirrors the existing
+        SMTPPassword test and gives IMAPPassword's TestPassword bypass a
+        real assertion. ResendAPIKey and GPGPassphrase have no
+        TestPassword-style override to test against without mocking
+        secret.Get, which is out of scope for this mission.
+
+        L9/L10 (Makefile, .github/workflows/test.yml): pinned
+        STATICCHECK_VERSION, GOLANGCI_LINT_VERSION, and GOVULNCHECK_VERSION
+        once each as Makefile variables, extracted standalone `vet` and
+        `staticcheck` targets, and changed CI to invoke
+        `make vet`/`make staticcheck`/`make lint-strict`/`make vulncheck`
+        instead of duplicating the versioned commands — the version string
+        for each tool now appears exactly once in the whole repo. Also
+        changed `make format` to run `golangci-lint fmt` (gofumpt +
+        goimports) instead of plain `gofmt -s -w`, verified with a clean
+        `make format` run producing zero diff against the already-clean
+        tree.
+
+        L11 (CLAUDE.md): corrected the stale `make check` description.
+        Note: CLAUDE.md had a pre-existing uncommitted change (three
+        `@`-import lines added at the bottom, unrelated to this mission and
+        outside its scope) already present in the working tree before I
+        started; I isolated my one-line edit into its own commit and left
+        that pre-existing addition uncommitted for the leader, rather than
+        bundling it into a lint-mission commit.
+
+        Two other pre-existing, out-of-write-set modifications were present
+        in the working tree at mission start and left untouched:
+        .claude/settings.json and .github/workflows/biff-notify.yml.

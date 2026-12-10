@@ -1,0 +1,60 @@
+mission_id: m-2026-08-31-007
+status: closed
+type: implement
+created_at: "2026-08-31T14:45:19Z"
+updated_at: "2026-08-31T15:51:18Z"
+closed_at: "2026-08-31T15:51:18Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-31T14:45:19Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-qtei
+write_set:
+    - Makefile
+    - cmd/beadle-daemon/main.go
+    - cmd/beadle-daemon/init_cmd.go
+    - cmd/beadle-daemon/init_cmd_test.go
+    - cmd/beadle-daemon/sign_cmd.go
+    - cmd/beadle-daemon/sign_cmd_test.go
+    - cmd/beadle-daemon/verify_cmd.go
+    - cmd/beadle-daemon/verify_cmd_test.go
+    - internal/daemon/command.go
+    - internal/daemon/command_test.go
+    - internal/daemon/signature.go
+    - internal/daemon/signature_test.go
+    - internal/daemon/templates.go
+    - internal/daemon/templates_test.go
+    - internal/daemon/runner.go
+    - internal/daemon/runner_test.go
+    - internal/daemon/spawner_test.go
+    - internal/secret/secret.go
+    - internal/secret/secret_test.go
+    - internal/testenv/ethos.go
+    - scripts/beadle-sysreport
+    - examples/recipes/docs-ask.yaml
+    - examples/recipes/sysreport.yaml
+    - examples/recipes/README.md
+success_criteria:
+    - The spec is .tmp/FIXBRIEF-recipe-tooling.md. Read it in full first. It is organized by FIX, not by finding, because several findings are one repair -- FIX 2 in particular must land as a single change, not four.
+    - 'FIX 1 (P1 beadle-qtei): Makefile filename injection closed by passing filenames as positional args, never script text. Regression test with a filename containing a double quote, asserting discovery does not execute it.'
+    - 'FIX 2: sign splices the signature into the original file bytes (preserving comments and formatting), writes to path+''.signing'' (NOT .yaml -- LoadCommands globs *.yaml), decodes THAT file, and the primary check is bytes.Equal(canon, reCanon). VerifySignature stays as a second distinct check. os.Rename into place. Refuse, never normalize.'
+    - 'FIX 2: canonical form moves from YAML to encoding/json per operator ruling -- Command gains json tags. This invalidates existing signatures, which is intended and free now.'
+    - 'FIX 2: one exported daemon.DecodeCommandFile used by loadCommand, runSign, runVerify, and the readback. Three hand-maintained copies exist today.'
+    - 'FIX 2: sign validates a struct COPY before signing (validateCommand writes defaults; loadCommand verifies before validating, so canonical bytes must stay pre-default), and compares --signer against daemon.json via the existing resolveVerifySigner.'
+    - 'FIX 3: correct the context7 header to Authorization Bearer, matching the config that demonstrably works on this host. Fail the stage on missing declared env vars in both runner.go sites. Do NOT take the required_env redesign.'
+    - 'FIX 4: init probes the key with pgp.CheckKeyExpiry before writing, with --no-verify-key as an explicit escape. Five init tests currently assert success with a synthetic fingerprint and WILL fail -- that is expected; move them to a real key.'
+    - 'FIX 5: secret.Get threads discarded backend errors into its final ErrNotFound wrap. Leave sign_cmd.go''s own not-found handling alone; it is correct.'
+    - FIX 6 is the most important section. Table-drive the sign round-trip over filepath.Glob of examples/recipes/*.yaml; assert env delivery AND non-logging; isolate HOME in the two passphrase tests; replace assert.Len on the registry with a shape-validity loop.
+    - 'FIX 7: SilenceUsage, sysreport JSON validation before emit, MCPServerConfig.Validate, rename the byte-identical test (do NOT strengthen the assertion -- JSONEq is sufficient), %w in verify_cmd.go:93, dedupe the credential literal.'
+    - Do not 'fix' anything in the brief's final section -- eight things are confirmed sound and several look wrong at a glance.
+    - make check passes. Commit incrementally, one commit per FIX, each passing make check. Nothing uncommitted longer than 30 minutes.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []

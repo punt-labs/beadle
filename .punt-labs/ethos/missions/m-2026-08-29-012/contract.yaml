@@ -1,0 +1,36 @@
+mission_id: m-2026-08-29-012
+status: escalated
+type: implement
+created_at: "2026-08-29T15:10:16Z"
+updated_at: "2026-08-29T16:17:55Z"
+closed_at: "2026-08-29T16:17:55Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: rsc
+    pinned_at: "2026-08-29T15:10:16Z"
+    hash: 96916f49bd35583629553d2da3fdaca25975fac0de90a13797d1055c40c1c12a
+inputs:
+    ticket: beadle-3eo
+write_set:
+    - Makefile
+    - .golangci.yml
+    - .github/workflows/test.yml
+    - cmd/
+    - internal/
+success_criteria:
+    - 'A .golangci.yml (v2 schema) exists at repo root, identical in shape to mcp-proxy''s (~/Coding/punt-labs/mcp-proxy/.golangci.yml): linters.default: none, enable: errcheck, govet, ineffassign, staticcheck, unused, gosec, misspell, revive, bodyclose, errorlint; exclusions.rules excludes gosec and errcheck on _test\.go; formatters.enable: gofumpt, goimports'
+    - 'Makefile gains a lint-strict target running golangci-lint v2.12.1 via ''go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.1 run ./...'' (inline go run, no separate install step -- matching mcp-proxy''s Makefile:14-15 exactly, not a globally-installed binary), and a vulncheck target running ''go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...'' (matching mcp-proxy''s Makefile:17-18). The existing lint target''s staticcheck invocation changes from the globally-installed /bin/staticcheck (populated by ''make tools'' -> staticcheck@latest) to an inline ''go run honnef.co/go/tools/cmd/staticcheck@<pinned>'' -- first check honnef.co/go/tools'' current latest stable release tag (go list -m -versions honnef.co/go/tools, or check pkg.go.dev/honnef.co/go/tools) and use that pin consistently in the Makefile, CI, and remove the now-unused staticcheck line from the tools target (mcp-proxy has no ''tools'' target at all for this exact reason -- every lint tool is invoked via a pinned ''go run'', so there is no separately-installed binary left to drift from the pin). The check target becomes ''check: lint lint-strict vulncheck docs test'' (mirroring mcp-proxy''s Makefile:29 -- lint-shell continues running as an existing dependency of lint, unchanged)'
+    - '.github/workflows/test.yml''s separate ''Install staticcheck'' + ''Staticcheck'' steps are replaced by a single inline ''go run honnef.co/go/tools/cmd/staticcheck@<same pin as Makefile> ./...'' step (removing the install step entirely, matching mcp-proxy''s lint.yml pattern and eliminating the CI-vs-local version-drift this bead exists to fix), and two new steps are added: golangci-lint v2.12.1 and govulncheck v1.7.0, both invoked the same ''go run <module>@<pinned-version>'' way as mcp-proxy''s .github/workflows/lint.yml. Keep everything in the existing single test.yml job -- do not split into a separate lint.yml workflow file, that is out of scope'
+    - every finding the four newly-enabled linters (errcheck, gosec, revive, bodyclose, errorlint -- ineffassign/misspell/staticcheck/unused/govet were already effectively covered) surface across cmd/ and internal/ is fixed with real code changes, not suppressed. No //nolint, no exclusion additions beyond the _test.go gosec/errcheck exclusion already specified, without operator approval per CLAUDE.md's suppression policy -- if you hit a finding you believe is a false positive or genuinely unfixable, stop and report it to the leader rather than suppressing it yourself
+    - govulncheck reports no known vulnerabilities in the current dependency tree (upgrade a dependency if it does; do not suppress)
+    - make check passes end to end (lint, lint-strict, vulncheck, docs, test all green)
+    - commit incrementally -- one commit per logical step (the tooling/config changes as one commit, then one commit per linter's worth of fixes, or per package, whichever groups more sensibly), each passing make check, never more than 30 minutes of uncommitted work
+budget:
+    rounds: 4
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'beadle-3eo. A comparison audit (2026-08-29) found beadle''s Go lint tooling is behind both the org standard (punt-kit/standards/go.md section 7, which mandates golangci-lint) and the sibling mcp-proxy repo, which already runs golangci-lint + govulncheck alongside standalone vet/staticcheck. beadle currently has no .golangci.yml at all -- make check''s lint step is just gofmt -s + go vet + a globally-installed staticcheck (installed via ''make tools'' with no version check against CI''s pin, a real drift: CI pins staticcheck@2025.1.1, make tools installs @latest). This is a straight adoption of mcp-proxy''s already-working pattern, not a novel design -- read mcp-proxy''s .golangci.yml, Makefile (lint/lint-strict/vulncheck/check targets), and .github/workflows/lint.yml directly for the exact shape to mirror, cited file:line in the criteria above. The one genuinely open question (the staticcheck version pin, since mcp-proxy pins v0.7.0 which uses a different tag scheme than beadle''s current 2025.1.1) is intentionally left for you to resolve by checking the module''s actual current release, not guessed at here.'

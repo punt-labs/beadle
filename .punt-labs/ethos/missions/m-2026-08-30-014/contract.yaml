@@ -1,0 +1,29 @@
+mission_id: m-2026-08-30-014
+status: closed
+type: implement
+created_at: "2026-08-30T05:37:41Z"
+updated_at: "2026-08-30T05:50:10Z"
+closed_at: "2026-08-30T05:50:10Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T05:37:41Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-iru
+write_set:
+    - internal/pgp/expiry.go
+    - internal/pgp/sign.go
+    - internal/pgp/sign_test.go
+    - internal/daemon/signature.go
+success_criteria:
+    - the nil-or-*exec.ExitError classification rule is defined exactly once in internal/pgp (an exported helper) and internal/daemon's isOperationalExecFailure calls it rather than reimplementing the same check inline,importOwnerKey's export and import exec.Command call sites in signature.go route through the shared classification helper for defense-in-depth consistency with the file's other three exec.Command sites, or isOperationalExecFailure's doc comment is corrected to accurately state it covers three of five sites and explain why export/import do not need it,sign.go's Sign and DetachSignBody distinguish a genuine CheckKeyExpiry domain finding (errors.Is against pgp.ErrKeyExpiryFinding) from an operational failure in the expiry-check subprocess, with distinct wrapping messages for each case so an operator scanning logs does not misdiagnose an infra failure as a key-hygiene problem,existing sign_test.go tests continue to pass,make check passes with zero suppressions
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Second full-diff review pass (silent-failure-hunter) on the now-merged m-2026-08-30-013 fixes found three real, non-blocking issues, all confirmed by the leader against source before this mission was written: (1) isOperationalExecFailure''s doc comment in internal/daemon/signature.go claims to be the single place every exec.Command call site in this package decides operational-versus-domain, but importOwnerKey''s export (signature.go ~184) and import (~193) steps use a bare if-err-non-nil check and never call it -- currently harmless since gpg --export/--import never legitimately exit non-zero for a domain reason, per the test comment at signature_test.go documenting this was verified against real gpg, but the doc comment overclaims its own coverage; (2) the nil-or-*exec.ExitError classification rule this whole line of fixes was built around is duplicated: internal/pgp/expiry.go''s CheckKeyExpiry (fixed in m-2026-08-30-013 round 3) reimplements the same check inline rather than sharing one primitive with internal/daemon''s isOperationalExecFailure, because pgp cannot import daemon (daemon imports pgp) -- nothing enforces the two stay in agreement if one changes, recreating the exact ''fixed piecemeal, drifted independently'' failure mode isOperationalExecFailure''s own doc comment says already happened twice; (3) internal/pgp/sign.go''s two CheckKeyExpiry callers (Sign, DetachSignBody) wrap every CheckKeyExpiry error identically as ''signing key rejected: %w'' regardless of whether it''s a genuine expiry finding or an operational failure in the expiry-check subprocess (gpg crashed, disk full, permission denied) -- no data is lost (the full error chain is preserved via %w), but the message reads as a key-hygiene problem even when the real cause is an infra failure, and this is a direct caller of the exact function m-2026-08-30-013 changed, so it is in scope. Fix (2) by moving the direction-agnostic nil-or-*exec.ExitError rule into an exported internal/pgp helper that internal/daemon''s isOperationalExecFailure calls (leaving only the ErrKeyExpiryFinding special-case in daemon), which also gives sign.go a same-package way to do fix (3) without needing daemon''s helper. Fix (1) is lower priority: either route the two import/export sites through the shared helper too, or correct the doc comment''s scope claim.'

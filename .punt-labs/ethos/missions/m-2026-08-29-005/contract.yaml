@@ -1,0 +1,42 @@
+mission_id: m-2026-08-29-005
+status: escalated
+type: implement
+created_at: "2026-08-29T12:33:03Z"
+updated_at: "2026-08-29T12:50:16Z"
+closed_at: "2026-08-29T12:50:16Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T12:33:03Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - internal/email/config.go
+    - internal/email/config_test.go
+    - internal/email/poller.go
+    - internal/email/poller_test.go
+    - internal/mcp/poll_tools.go
+    - internal/mcp/poll_tools_test.go
+    - cmd/beadle-email/admin_cmd.go
+    - cmd/beadle-email/admin_cmd_test.go
+    - CHANGELOG.md
+success_criteria:
+    - one shared function (e.g. email.LoadIdentityConfig or similar, living in internal/email next to LoadConfig/DefaultConfigPath) implements the identity-config-with-fallback precedence rule exactly once; internal/email/poller.go's loadConfig and internal/mcp/poll_tools.go's identity-config resolution both call it instead of duplicating the logic; internal/daemon/handler.go is NOT touched -- its loadConfig(identityEmail) takes an already-known identity with no fallback by design and must keep that behavior unchanged
+    - 'the shared function is fail-closed: a non-ErrNotExist error loading the identity-scoped config (corrupt/malformed file) is returned as a hard error, never silently swallowed with a fallback to the default/explicit config -- this matches poller.go''s existing (and correct) behavior; only ErrNotExist falls through to the fallback path'
+    - doctorCmd and statusCmd both call the shared function and both correctly report FAIL / return an error when the identity config exists but is corrupt, rather than reporting OK against a different file
+    - 'doctor -c/--config and status -c/--config are honored as an explicit override: use cmd.Flags().Changed("config") so that when the user explicitly passes -c, that exact path is used directly and the identity-config lookup is skipped entirely -- an explicit flag always wins over the implicit identity-config preference'
+    - the shared function's signature takes a nilable *identity.Identity (nil when identity resolution failed) rather than a separate (id, idErr) pair, so there is no unenforced id-may-be-nil-even-when-idErr-is-nil invariant
+    - 'test coverage includes: the shared function directly (happy path, ErrNotExist fallback, non-ErrNotExist fail-closed), AND a doctorCmd/statusCmd-level test that would fail if the wiring reverted to always loading DefaultConfigPath -- i.e. a test that actually guards the original reported bug, not just the extracted helper'
+    - 'a CHANGELOG.md entry under ## [Unreleased] / Fixed describes: doctor now falls back to the identity-scoped config like status already did, both now respect an explicit -c/--config override, and both now fail closed instead of silently falling back when the identity config is corrupt'
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check, never more than 30 minutes of uncommitted work
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Round 2 of the doctor-identity-config-fallback fix (beadle-8gq), on the SAME branch fix/doctor-identity-config-fallback. Round 1 (mission m-2026-08-29-003, now closed/escalated) added a resolveIdentityConfig helper in cmd/beadle-email/admin_cmd.go, but three independent reviewers found real problems: (1) this is now a 4th copy of a precedence rule that already exists (with different, inconsistent semantics) in internal/email/poller.go:278 and internal/mcp/poll_tools.go:137 -- poller.go/poll_tools.go correctly fail closed on a corrupt identity config; the new helper instead warns to stderr and silently falls back, so doctor could report config OK against a stale file while the actual identity config is corrupt -- exactly backwards for a health-check command; (2) doctor -c/--config (and status -c, pre-existing) is now silently ignored -- an explicit flag should always beat the implicit identity-config preference, per docs/TESTING.md''s Fastmail config-swap workflow; (3) the extracted helper takes (id *identity.Identity, idErr error) and dereferences id.Email guarded only by idErr==nil -- an unenforced nil-safety invariant; (4) no test exercises the actual doctorCmd/statusCmd wiring, only the extracted helper directly -- reverting admin_cmd.go''s doctorCmd to the original buggy DefaultConfigPath() call still passes the whole suite. Fix all four properly: hoist ONE implementation into internal/email (not cmd/, per go.md section 2 rule 2 -- no business logic in cmd/), adopt poller.go''s fail-closed semantics as the standard (not the round-1 warn-and-fallback), respect explicit -c, fix the nil hazard, and add tests that actually guard doctorCmd/statusCmd''s wiring. internal/daemon/handler.go''s loadConfig is a genuinely different shape (identity is already known, no fallback wanted) and must NOT be folded into the shared function or otherwise changed.'

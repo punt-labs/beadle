@@ -1,0 +1,60 @@
+mission_id: m-2026-08-30-046
+status: closed
+type: implement
+created_at: "2026-08-30T18:08:54Z"
+updated_at: "2026-08-30T18:32:48Z"
+closed_at: "2026-08-30T18:32:48Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T18:08:54Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-8gt
+write_set:
+    - internal/daemon/pipeline.go
+    - internal/daemon/pipeline_test.go
+success_criteria:
+    - 'CRITICAL: TestBuildStageContract_ValidatesAgainstRealEthosCLI''s exec.Command calls to the ethos binary (both mission create and mission abandon) run with an isolated HOME pointed at a t.TempDir(), not the real ambient HOME -- confirmed reproducible by code-reviewer that ethos mission create/abandon write to and mutate ~/.punt-labs/ethos/sessions/<session-id>/active-mission (bindDispatchedMission on create, clearClosedSessionBindings on abandon) using os.UserHomeDir(), corrupting whatever mission a real concurrent session has bound. Set cmd.Env = append(os.Environ(), "HOME="+t.TempDir()) (or equivalent) on both exec.Command calls so all of ethos''s global-root writes land in a scratch directory, never the real ~/.punt-labs/ethos.'
+    - 'The test''s write_set path is unique per test run (not a fixed constant), so a leaked mission from a prior failed/killed test run can never collide with and permanently wedge a later run via ethos''s write-set-conflict admission check. Verify this concretely: run the test twice in a row without any cleanup between runs and confirm both pass (simulating a prior leak).'
+    - Cleanup (ethos mission abandon) is registered immediately after `ethos mission create` succeeds and before parsing the mission ID from its output -- a parseMissionID failure must not orphan the just-created mission with no cleanup registered.
+    - The abandon cleanup's error is not discarded (no bare `_ = cmd.Run()`) -- on failure, report it via t.Errorf or t.Logf naming the leaked mission ID, so a leak is visible in test output rather than silent. Same for the require.NoError after mission creation -- include the raw CLI output (string(out)) in the failure message, matching the pattern already used for the mission-create assertion, so a human has what they need to manually recover/abandon the mission if the test fails here.
+    - capRunes (pipeline.go) appends a visible truncation marker (e.g. " …[truncated]") when it actually truncates a value, so a worker reading the context field -- now the only place stage args survive after this fix -- can tell a value was cut rather than silently acting on partial data as if it were complete.
+    - The magic number 500 (rune cap) is a single named constant shared between capRunes/stageContext and escapeYAMLValue's existing cap, not two independent literals that could silently drift apart.
+    - make check passes with zero suppressions. Re-run make check (or go test ./internal/daemon/... twice in a row) and confirm the real ~/.punt-labs/ethos/sessions/ directory tree is completely unmodified by the test suite (diff a snapshot of that directory before and after).
+    - Commit incrementally -- one commit per logical step. Each commit must pass make check.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Round 2 of beadle-8gt (mission m-2026-08-30-030 already closed after
+    round 1 passed djb's review, but a second, independent full-diff local
+    review pass -- code-reviewer + silent-failure-hunter, per this repo's
+    WORKFLOW.md Phase 5 -- found five real issues in round 1's new test,
+    TestBuildStageContract_ValidatesAgainstRealEthosCLI
+    (internal/daemon/pipeline_test.go). None of these are regressions in
+    the production fix itself (buildStageContract's context-field change is
+    confirmed sound and unaffected) -- all five are in the new regression
+    test's own mechanics.
+
+    The critical one: code-reviewer directly reproduced (real repro, not
+    inference) that this test's exec.Command calls to the real `ethos`
+    binary write to the CALLER's real ~/.punt-labs/ethos global state --
+    `ethos mission create` calls bindDispatchedMission, which overwrites
+    ~/.punt-labs/ethos/sessions/<session-id>/active-mission via
+    os.UserHomeDir(), and `ethos mission abandon` then clears that binding
+    entirely rather than restoring it. Reproduced before/after: a real
+    active-mission binding existed, then vanished, after one test run. This
+    repo runs in a shared, multi-agent environment (this very session has
+    dozens of concurrent ethos-tracked missions/sessions) -- a test that
+    silently corrupts a DIFFERENT session's live mission binding on every
+    `make check` is a serious, must-fix-before-merge defect, not a nitpick.
+
+    Read internal/daemon/pipeline_test.go's existing
+    TestBuildStageContract_ValidatesAgainstRealEthosCLI, and the review
+    findings above, before starting.

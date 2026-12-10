@@ -1,0 +1,31 @@
+mission_id: m-2026-08-30-017
+status: abandoned
+type: test
+created_at: "2026-08-30T10:46:50Z"
+updated_at: "2026-08-30T11:25:31Z"
+closed_at: "2026-08-30T11:25:31Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T10:46:50Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs: {}
+write_set:
+    - internal/daemon/
+    - internal/identity/
+    - internal/pgp/
+success_criteria:
+    - coverage does not decrease
+    - edge cases and error paths covered
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: Add tests for wire-verifysignature in internal/daemon/,internal/identity/,internal/pgp/
+pipeline: standard-2026-08-30-c17a85
+depends_on:
+    - m-2026-08-30-016

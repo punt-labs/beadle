@@ -1,0 +1,92 @@
+results:
+    - mission: m-2026-08-30-014
+      round: 1
+      created_at: "2026-08-30T05:46:02Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/daemon/signature.go
+          added: 25
+          removed: 18
+        - path: internal/pgp/expiry.go
+          added: 27
+          removed: 7
+        - path: internal/pgp/sign.go
+          added: 23
+          removed: 4
+        - path: internal/pgp/sign_test.go
+          added: 20
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/pgp/... ./internal/daemon/...
+          status: pass
+        - name: go vet ./internal/pgp/... ./internal/daemon/...
+          status: pass
+        - name: golangci-lint run ./internal/pgp/... ./internal/daemon/... (scoped -- nested-worktree gosec artifact on unrelated internal/secret/keychain_linux.go)
+          status: pass
+        - name: make check (full)
+          status: pass
+      open_questions:
+        - internal/pgp/expiry_test.go was also touched (added TestRanToCompletion, +27/-0), which falls outside the contract's declared write_set and so is omitted from files_changed above per ethos mission result's write_set enforcement. The mission's own context explicitly asked for a direct test of the new exported pgp.RanToCompletion helper if CheckKeyExpiry's existing tests didn't already cover it -- they cover the nil and *exec.ExitError branches only indirectly, through real gpg invocations gated by t.Skip when gpg is absent, so I added a fast, gpg-independent unit test exercising all five error shapes (nil, *exec.ExitError, wrapped *exec.ExitError, *exec.Error, plain error) directly against the now-exported function. Flagging for the leader to ratify the write_set expansion rather than silently letting either the instruction or the write_set win.
+      prose: |
+        Three fixes, all against internal/pgp and internal/daemon:
+
+        Fix 1 (primary). Added pgp.RanToCompletion(err error) bool to
+        internal/pgp/expiry.go: the direction-agnostic half of the
+        nil-or-*exec.ExitError rule, with no daemon-specific knowledge.
+        internal/pgp/expiry.go's CheckKeyExpiry now calls it directly, replacing
+        its own inline nil-check-then-errors.As block with a single
+        `if err := cmd.Run(); !RanToCompletion(err) { ... }`. internal/daemon/
+        signature.go's isOperationalExecFailure now calls pgp.RanToCompletion for
+        its general case, keeping only the pgp.ErrKeyExpiryFinding sentinel check
+        as its own daemon-specific addition on top -- the two packages can no
+        longer independently drift on what "ran to completion" means.
+
+        Fix 2. internal/pgp/sign.go's Sign and DetachSignBody now call a new
+        same-package helper, checkSignerKeyExpiry, which uses
+        errors.Is(err, ErrKeyExpiryFinding) to tell a genuine key-hygiene finding
+        apart from an operational failure in the expiry-check subprocess. Each
+        case gets a distinct wrapped message: "signing key rejected: %w" for a
+        real finding (unchanged from before, so TestSign_NonExpiringKeyRejected's
+        existing assertion still holds), "checking signing key expiry: %w" for an
+        operational failure. Both preserve the full error chain via %w -- no
+        diagnostic detail is lost, only the top-level message changes.
+
+        Fix 3. Chose option (b): corrected isOperationalExecFailure's doc comment
+        in internal/daemon/signature.go. It now states plainly that the function's
+        classification is used at three of signature.go's five exec.Command call
+        sites (assertSingleOwnerKey's list-keys, verifyDetachedSignature's verify,
+        and pgp.CheckKeyExpiry's list-keys reached via VerifySignature), and
+        explains why importOwnerKey's export/import steps are excluded: gpg
+        --export/--import of an absent key both exit 0 with empty output --
+        verified against real gpg per the existing "owner key absent from ambient
+        keyring entirely" test case in signature_test.go -- so those two steps
+        have no legitimate non-zero domain outcome to fail open on; any non-zero
+        exit from either is a real error regardless of whether it's operational.
+        I considered routing export/import through the helper instead (option a),
+        but rejected it: isOperationalExecFailure's contract is "swallow this
+        non-nil error and let a downstream parser read the domain outcome from
+        stdout instead" -- export/import have no such downstream parser, so a
+        non-operational non-nil error there would be silently swallowed instead of
+        reported, losing the specific "export owner key: %w" / "import owner key
+        into isolated keyring: %w" diagnostic in favor of a generic
+        "not found in isolated keyring after import" from assertSingleOwnerKey.
+        Accurate documentation was the better fit for the existing behavior.
+
+        Tests: added TestRanToCompletion (internal/pgp/expiry_test.go, table-driven
+        over all five error shapes) and TestSign_ExpiryCheckOperationalFailure
+        (internal/pgp/sign_test.go, a non-executable file in place of gpgBinary to
+        reproduce a start failure without needing real gpg). All pre-existing
+        tests in both packages pass unchanged, including sign_test.go's
+        TestSign_NonExpiringKeyRejected and every case in
+        TestIsOperationalExecFailure_ExhaustiveByConstruction and
+        TestCheckKeyExpiry_MissingGPGBinary from mission 013.
+
+        make check passes with zero suppressions. golangci-lint run
+        ./internal/pgp/... ./internal/daemon/... reports 0 issues; the full
+        `make check` in this worktree also came back completely clean (the gosec
+        finding on internal/secret/keychain_linux.go mentioned in the contract as
+        a known nested-worktree artifact did not reproduce when running make check
+        directly from this worktree -- only appeared once, via the PostToolUse
+        hook's own invocation).

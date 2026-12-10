@@ -1,0 +1,66 @@
+mission_id: m-2026-10-21-001
+status: closed
+type: implement
+created_at: "2026-10-21T06:45:46Z"
+updated_at: "2026-10-21T08:33:35Z"
+closed_at: "2026-10-21T08:33:35Z"
+leader: claude
+worker: adb
+evaluator:
+    handle: kth
+    pinned_at: "2026-10-21T06:45:46Z"
+    hash: a9aaec59016f51add2cc894b68a5bd68d2048fa66bc9f8b62f291ee36fa1f4a6
+inputs:
+    ticket: beadle-fc6o
+    files:
+        - .claude/hooks/no-push-to-main.sh
+        - Makefile
+write_set:
+    - .claude/hooks/no-push-to-main.sh
+    - .claude/hooks/no-push-to-main_test.sh
+    - Makefile
+    - CHANGELOG.md
+success_criteria:
+    - Branch is resolved from the hook input's cwd field (jq -r '.cwd'), falling back to CLAUDE_PROJECT_DIR only when cwd is absent or empty.
+    - A push of a feature branch from a worktree, while the main checkout sits on main, is allowed.
+    - A push while cwd is on main, and a push whose args target main/master from any branch, are still denied.
+    - The push phrase inside a single- or double-quoted argument, or a heredoc body, of a non-git command (grep, echo, printf, cat) is not treated as an invocation and is allowed.
+    - A real push invocation preceded by env assignments or a shell separator is still detected.
+    - A new test script .claude/hooks/no-push-to-main_test.sh exercises every case above by piping crafted JSON into the hook and asserting on the permissionDecision in the output. It builds its own temporary repo plus worktree under TMPDIR, never touches this checkout, and runs with and without jq on PATH.
+    - The test is wired into `make check` via a new Makefile target that lint-shell or check depends on, following the test-shell-discovery pattern.
+    - shellcheck passes on both scripts.
+    - CHANGELOG.md gets a Fixed entry under Unreleased.
+    - make check passes.
+    - Commit incrementally, one commit per logical step (hook fix, test, Makefile wiring, CHANGELOG). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes. Commit on the current branch fix/push-guard-worktree. Do not push, do not create or touch PRs; the leader does that.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+context: |
+    .claude/hooks/no-push-to-main.sh is a Claude Code PreToolUse hook that
+    denies pushes to main/master. It has two defects.
+
+    1. It resolves the current branch with `cd "$CLAUDE_PROJECT_DIR"` then
+       `git branch --show-current`. CLAUDE_PROJECT_DIR is always the main
+       checkout, never the worktree the command runs in. When the main
+       checkout sits on main (the normal state while a session works in a
+       worktree), the hook denies every push, including a feature branch
+       pushed from its own worktree. Observed 2026-10-20: pushing
+       chore/go-1.26.10-deps from .tmp/wt-mcp-go was denied.
+
+    2. Its command-position regex matches the push phrase inside quoted
+       text on a read-only command. Observed 2026-10-21 twice: a grep whose
+       pattern contained the phrase, and a heredoc writing a YAML file whose
+       prose contained it, were both denied. The comment in the hook claims
+       quoted text is not matched; it is, because the regex only requires a
+       separator or line start before `git`, and a quote character is
+       neither excluded nor required.
+
+    The hook input is JSON on stdin with tool_input.command and a top-level
+    cwd field. The destination-ref check in the second half of the hook
+    (deny main/master as a push target) is correct and must stay.
+
+    There are no behavioral tests for any hook in .claude/hooks/ today;
+    only shellcheck via `make lint-shell`. The Makefile already has a
+    pattern for a shell regression test (test-shell-discovery) that
+    `make check` runs.

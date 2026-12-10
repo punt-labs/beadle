@@ -1,0 +1,162 @@
+results:
+    - mission: m-2026-08-31-005
+      round: 1
+      created_at: "2026-08-31T13:51:35Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: cmd/beadle-daemon/init_cmd.go
+          added: 97
+          removed: 0
+        - path: cmd/beadle-daemon/init_cmd_test.go
+          added: 136
+          removed: 0
+        - path: cmd/beadle-daemon/sign_cmd.go
+          added: 115
+          removed: 0
+        - path: cmd/beadle-daemon/sign_cmd_test.go
+          added: 113
+          removed: 0
+        - path: examples/recipes/README.md
+          added: 83
+          removed: 0
+        - path: examples/recipes/docs-ask.yaml
+          added: 33
+          removed: 0
+        - path: examples/recipes/sysreport.yaml
+          added: 32
+          removed: 0
+        - path: internal/daemon/spawner_test.go
+          added: 76
+          removed: 0
+        - path: internal/daemon/templates.go
+          added: 28
+          removed: 4
+        - path: internal/daemon/templates_test.go
+          added: 55
+          removed: 1
+        - path: scripts/beadle-sysreport
+          added: 26
+          removed: 0
+      evidence:
+        - name: make check (shellcheck, vet, staticcheck, golangci-lint, govulncheck, markdownlint, go test -race -count=1 ./...)
+          status: pass
+        - name: go build ./cmd/beadle-daemon sign+init end-to-end against a real ephemeral GPG key (init, refuse-clobber, force-overwrite, sign, VerifySignature via LoadCommands with enforcement on)
+          status: pass
+        - name: go run daemon.LoadCommands against examples/recipes/ (unsigned) to confirm both recipes parse and validate
+          status: pass
+        - name: ./scripts/beadle-sysreport run directly, confirmed valid JSON output
+          status: pass
+      prose: |
+        Implemented beadle-daemon init and sign, extended MCPServerConfig for
+        http transport, registered context7, and added two worked recipe
+        examples (sysreport, docs-ask) plus scripts/beadle-sysreport.
+
+        KEY DESIGN CHOICE, not prescribed by the contract: `sign --signer` takes
+        ONLY a full 40-hex fingerprint, never an email or short key ID. This was
+        necessary to keep every gpg subprocess call inside internal/pgp and
+        internal/daemon (both already gosec-excluded for G204 in .golangci.yml) —
+        cmd/beadle-daemon is NOT in that exclusion list, and neither
+        internal/daemon/signature.go nor internal/pgp were in this mission's
+        write set, so I could not add a fingerprint-resolution helper there. The
+        fallout is good, not just a workaround: the exact string passed to
+        --signer is also the exact string passed to VerifySignature's ownerKeyID
+        for the round-trip check, so there is nothing to independently resolve
+        or mismatch between "what I signed with" and "what I verified against."
+        `beadle-daemon init --handle` still accepts an ethos handle (unaffected
+        — that resolution is pure file I/O through identity.Resolver, no exec).
+
+        Canonicalization: runSign calls daemon.CanonicalCommandBytes directly
+        (the same function VerifySignature uses) — never reimplemented. Before
+        writing anything to disk, runSign calls daemon.VerifySignature on the
+        signed Command and fails loudly on any mismatch; verified this actually
+        works by hand-editing a signed file's body and confirming
+        VerifySignature returns a *SignatureError{Reason: ReasonInvalid}
+        (TestRunSign_TamperedFileFailsVerification).
+
+        MCPServerConfig: added Type/URL/Headers, all omitempty, alongside the
+        existing Command/Args (also given omitempty, which changes nothing for
+        existing non-empty stdio entries but lets an http-only entry omit them).
+        Wrote an exact-JSON test (assert.JSONEq) for both the stdio and http
+        shapes to guard against a silent shape drift, since Claude Code parses
+        this file to spawn workers.
+
+        context7's API key: the registry entry carries the literal string
+        "${CONTEXT7_API_KEY}" as its header value, never a real secret.
+        docs-ask.yaml declares env_vars: [CONTEXT7_API_KEY], which
+        ClaudeRunner.Run already resolves from the daemon's own process
+        environment (resolveEnvVars) and passes to Spawner.Run as an
+        envOverrides entry — Claude Code itself expands ${VAR} references in
+        the generated mcp-config against the worker subprocess's environment at
+        spawn time. Added a new regression test,
+        TestWorkerSpawner_Run_EnvOverrideValueNeverLogged, that spawns a fake
+        claude binary, passes a marked secret through envOverrides, and asserts
+        it never appears anywhere in the captured slog output — only the var
+        NAME does. This is new coverage on WorkerSpawner.Run's real subprocess
+        path, which previously had none (only parseWorkerOutput was tested).
+
+        scripts/beadle-sysreport: bash, passes shellcheck (verified directly,
+        `shellcheck scripts/beadle-sysreport` exits 0), reads /proc/loadavg on
+        Linux with a macOS/BSD `uptime`-parsing fallback. NOTE: it deliberately
+        has NO .sh extension (it must be named exactly `beadle-sysreport` once
+        copied to ~/.local/bin, matching the recipe's `binary:` field and
+        BinaryWhitelist.Resolve) — which means Makefile's SHELL_SCRIPTS glob
+        (`*.sh` only) will never sweep it into `make lint-shell`/`make check`
+        automatically. I confirmed this by reading Makefile:19; Makefile is not
+        in this mission's write set so I could not fix the glob myself. Flagging
+        it now rather than leaving it implicit — a coverage gap for you or a
+        follow-up bead to decide on, e.g. widening SHELL_SCRIPTS to also list
+        scripts/ explicitly.
+
+        Both example recipes are deliberately UNSIGNED in the repo (a real
+        signature only means something over content nobody edits afterward, and
+        I have no real "operator" key to sign with in this checkout) —
+        examples/recipes/README.md documents init+sign end to end, and I
+        manually verified the exact sequence works: generated a real ephemeral
+        GPG key, ran init --fingerprint, ran sign against sysreport.yaml,
+        and loaded the result through the real daemon.LoadCommands with
+        enforcement turned on. It loaded.
+
+        DESIGN QUESTION for you, per your ask: I agree beadle-daemon is the
+        architecturally correct home for this tooling — recipes are a daemon
+        concept, and init/sign are daemon subcommands by construction (they
+        read/write daemon.json and command files, nothing beadle-email-specific).
+        I do think beadle-5ma is a real, hard blocker for anyone outside this
+        machine: an operator who only installs the released beadle-email plugin
+        has no way to reach `beadle-daemon init`/`sign`/`run` at all today. I
+        said this plainly in the README's "A known gap" section rather than
+        quietly building around it.
+
+        make check: shellcheck, go vet, staticcheck, golangci-lint (0 issues),
+        govulncheck (0 vulnerabilities), markdownlint (0 errors), and the full
+        `go test -race -count=1 ./...` suite all pass. Every commit on the
+        branch passed make check individually (six commits, one per logical
+        step, none left uncommitted more than a few minutes).
+    - mission: m-2026-08-31-005
+      round: 2
+      created_at: "2026-08-31T14:08:32Z"
+      author: bwk
+      verdict: escalate
+      confidence: 1
+      files_changed: []
+      evidence:
+        - name: audit — enumerated files touched in round 2 against the contract's write_set (ethos mission show)
+          status: pass
+      open_questions:
+        - 'Request write_set expansion: round 2 touched Makefile, cmd/beadle-daemon/verify_cmd.go, and cmd/beadle-daemon/verify_cmd_test.go, none of which are in the contract''s write_set (which still holds only the original 14 round-1 paths).'
+      prose: |
+        All round-2 work is complete, committed, and independently verified by
+        both of us (make check green; .bin/verify-recipe-path.sh reports 22
+        passed, 0 failed, 0 skipped against the branch build). This escalation
+        is pure scope bookkeeping, not a defect in the work: the contract's
+        write_set was never actually widened to cover three files the round-2
+        brief explicitly asked for (the Makefile shebang-discovery fix, and the
+        new beadle-daemon verify subcommand + its test file), so `ethos mission
+        result` correctly refuses a files_changed declaration naming them.
+
+        Stopped at the write_set boundary per ethos's own built-in guidance
+        rather than submitting a result that omits real changed files (which
+        would misrepresent the diff) or one the runtime would reject outright.
+        No code changes are needed against a successor mission scoped to include
+        these three paths -- the branch is ready to hand off as-is.

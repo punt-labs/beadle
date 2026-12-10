@@ -1,0 +1,44 @@
+mission_id: m-2026-08-29-007
+status: escalated
+type: implement
+created_at: "2026-08-29T13:11:44Z"
+updated_at: "2026-08-29T13:34:05Z"
+closed_at: "2026-08-29T13:34:05Z"
+leader: claude
+worker: mdm
+evaluator:
+    handle: rop
+    pinned_at: "2026-08-29T13:11:44Z"
+    hash: 7e20233c2bc7170b38ca9182a1d549177b5e00e0b1027e9bcffffa66b5a8571b
+inputs:
+    ticket: beadle-8gq
+write_set:
+    - cmd/beadle-email/email_cmd.go
+    - cmd/beadle-email/email_cmd_test.go
+    - internal/email/poller.go
+    - internal/email/poller_test.go
+    - internal/mcp/poll_tools.go
+    - internal/mcp/poll_tools_test.go
+    - internal/email/config.go
+    - internal/email/config_test.go
+    - internal/mcp/identity_tools.go
+    - internal/mcp/identity_tools_test.go
+    - CHANGELOG.md
+success_criteria:
+    - 'the 8 mail commands (list, search, read, send, reply, move, mark, folders in cmd/beadle-email/email_cmd.go) honor an explicit -c/--config the same way doctor/status now do: resolveConfig must become flag-aware (e.g. take the *cobra.Command, or an explicit bool, alongside explicitPath) so that when the user passed -c, that exact path is used directly and identity-config lookup is skipped entirely -- currently resolveConfig always prefers the identity-scoped config regardless of an explicit -c, which is now inconsistent with doctor/status and means ''doctor -c X'' can report OK while every mail command still consults a different, possibly-corrupt identity config that doctor''s -c bypassed checking'
+    - internal/email/poller.go's loadConfig and internal/mcp/poll_tools.go's setPollInterval no longer evaluate email.DefaultConfigPath() as an eager call argument to LoadIdentityConfig -- LoadIdentityConfig(id, DefaultConfigPath()) calls DefaultConfigPath() (which panics via paths.MustDataDir() on a HOME-resolution failure) on every single invocation regardless of whether the identity config succeeds, whereas the pre-round-2 code only reached that panicking call inside the ErrNotExist fallback branch, after the identity path had already been confirmed resolvable via the non-panicking paths.IdentityConfigPath. Restructure so a HOME-resolution failure still produces a clean error return in these two call sites (a long-running poller goroutine and an MCP tool handler must not panic/crash the process on this), not a panic -- e.g. resolve the fallback path via the non-panicking paths.DataDir()-based path first and handle its error, or otherwise avoid eagerly evaluating the panicking helper
+    - internal/mcp/identity_tools.go's switch-identity preflight (around line 64-68) uses paths.IdentityConfigPath(id.Email) instead of hand-rolling filepath.Join(beadleDir, "identities", id.Email, "email.json"), and handles the paths.DataDir() error instead of discarding it with beadleDir, _ := paths.DataDir()
+    - 'email.LoadIdentityConfig''s error wrap for a corrupt identity config no longer double-names the path (currently produces ''identity config /a/b/email.json: parse config /a/b/email.json: ...'' since LoadConfig already names the path in its own error) -- wrap with distinguishing context only (''identity config: %w'' or similar), not a repeated path'
+    - email.LoadIdentityConfig returns a consistent usedPath on every error branch (currently returns "" when the identity config is corrupt but fallbackPath when the fallback load fails) -- pick one convention and update the existing tests that pin the old inconsistency (config_test.go's corrupt-identity-fails-closed and fallback-load-error-propagates subtests) to match
+    - 'restore the two diagnostics this round''s predecessor lost: (a) cmd/beadle-email/email_cmd.go''s resolveConfig logs (via slog) when the identity config is simply absent and it falls back, the same way it already logs the other three soft-fallback branches -- currently that specific case is silent; (b) internal/email/poller.go''s loadConfig distinguishes a fallback-config load failure from any other failure in its returned error (it previously wrapped with ''default config: %w'' specifically for that branch) so poller failure logs stay debuggable'
+    - the CHANGELOG.md entries are updated to disclose the -c/--config fix now also covers list/search/read/send/reply/move/mark/folders, not just doctor/status
+    - make check passes
+    - commit incrementally, one commit per logical step, each passing make check, never more than 30 minutes of uncommitted work
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Round 4 of beadle-8gq, same branch fix/doctor-identity-config-fallback. Round 3 (mission m-2026-08-29-006, closed/escalated) correctly consolidated all five call sites onto email.LoadIdentityConfig with fail-closed semantics -- that work stays, do not re-architect it. A fourth independent review confirmed the consolidation is now complete (no remaining duplicate implementations of the precedence RULE) but found two real remaining problems plus several polish items: (1) doctor/status now honor an explicit -c via cmd.Flags().Changed("config"), but the 8 mail commands sharing resolveConfig never gained that -- an inconsistency this branch itself introduced by fixing doctor/status but not their siblings, and it creates a real diagnostic hole (doctor -c X bypasses the identity-config check entirely and reports OK, while mail commands still consult and can hard-fail against a corrupt identity config doctor never looked at); (2) poller.go and poll_tools.go now pass email.DefaultConfigPath() as an eager function argument, so its panic (via paths.MustDataDir() on HOME-resolution failure) now fires unconditionally on every poll tick / tool call instead of only in the fallback branch as before -- a real robustness regression for a background daemon and an MCP handler, which should error, never panic, on an environment failure. internal/daemon/handler.go''s loadConfig is intentionally out of scope again -- it was already given a clarifying doc comment (commit 02c627c) explaining why it deliberately has no fallback; do not change its behavior or migrate it onto LoadIdentityConfig.'

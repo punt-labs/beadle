@@ -1,0 +1,70 @@
+mission_id: m-2026-08-30-027
+status: closed
+type: implement
+created_at: "2026-08-30T16:08:32Z"
+updated_at: "2026-08-30T16:16:15Z"
+closed_at: "2026-08-30T16:16:15Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-30T16:08:32Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-kua
+write_set:
+    - cmd/beadle-daemon/main.go
+    - cmd/beadle-daemon/main_test.go
+    - internal/daemon/command_test.go
+success_criteria:
+    - resolveDaemonOwnerKeyID's errors.Is(err, os.ErrNotExist) branch (absent daemon.json) now returns ("", false) instead of ("", true) -- loadCommandsEnabled is false for BOTH the absent-config case and the present-but-unresolvable-config case. loadDaemonCommands already treats loadCommandsEnabled=false as 'never call daemon.LoadCommands, commands stays an empty map' -- no change needed to loadDaemonCommands itself, only to what resolveDaemonOwnerKeyID returns for the absent-file branch.
+    - The absent-daemon.json case remains SILENT (no Error-level log) -- it is the common, expected, unconfigured case, not a misconfiguration. Only the present-but-unresolvable case logs at Error. Do not add a log line for the absent case; only the returned loadCommandsEnabled value changes.
+    - TestResolveDaemonOwnerKeyID_MissingConfigIsSilent (cmd/beadle-daemon/main_test.go) is updated to assert the function's second return value is now false (not true), while keeping its existing assertions that keyID is empty and no Error was logged.
+    - 'A new or updated test proves the end-to-end effect: with no daemon.json present, a real (or realistic fixture) commands directory containing a loadable unsigned command file, LoadCommands is never invoked and the resulting commands map is empty -- mirroring the existing TestLoadDaemonCommands_DisabledNeverCallsLoadCommands pattern (which currently only covers the misconfigured case) for the newly-changed absent-config case.'
+    - make check passes with zero suppressions.
+    - Commit incrementally -- one commit per logical step. Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    This is a deliberate, operator-ratified behavior change, not a bug fix in
+    the sense of restoring intended behavior -- it is changing the intended
+    behavior itself. Background: DES-035 (beadle-iru, merged as PR #252) wired
+    internal/daemon.VerifySignature into beadle-daemon's command loader, but
+    preserved a legacy fallback: when daemon.json is absent, the daemon still
+    loads every command file in ~/.punt-labs/beadle/commands/ with NO
+    signature check at all (ownerKeyID == "", verification skipped entirely).
+    This was deliberate at the time, to avoid breaking existing deployments
+    with unsigned command files and no daemon.json.
+
+    The operator has now ruled (2026-08-30) that this contradicts the
+    "zero agent authority" design invariant in docs/ARCHITECTURE.md -- the
+    system's stated default should be that NOTHING is authorized to run
+    unless the operator has explicitly configured who may authorize it. The
+    fix: an absent daemon.json should now behave exactly like a present-but-
+    broken daemon.json already does -- command loading is disabled entirely,
+    loadDaemonCommands never calls daemon.LoadCommands, and the daemon starts
+    with zero commands. This is the SAME code path (loadCommandsEnabled ==
+    false) that beadle-kua's predecessor mission (m-2026-08-30-022) already
+    built and tested for the misconfigured case -- this mission only changes
+    which branch of resolveDaemonOwnerKeyID reaches that path.
+
+    Read cmd/beadle-daemon/main.go's resolveDaemonOwnerKeyID and
+    loadDaemonCommands functions and their doc comments first -- both
+    currently document the OLD "absent config = legacy unsigned loading"
+    behavior explicitly and will need their doc comments corrected to match
+    the new behavior (the leader will handle README/CHANGELOG/design-doc
+    updates separately; you only need the doc comments on these two
+    functions themselves to stay accurate, since they are code, not docs).
+
+    One nuance to preserve exactly: the SILENCE distinction. An absent
+    daemon.json must still never log at Error -- it's the ordinary,
+    expected "operator hasn't configured this yet" case, and log noise
+    there would be worse than the bug this fixes. Only a PRESENT but broken
+    daemon.json (unreadable, malformed, ambiguous, unresolvable) should ever
+    log at Error. The only thing changing for the absent case is the return
+    value that controls whether commands load, not the logging behavior.

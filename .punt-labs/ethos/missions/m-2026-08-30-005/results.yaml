@@ -1,0 +1,87 @@
+results:
+    - mission: m-2026-08-30-005
+      round: 1
+      created_at: "2026-08-30T03:01:53Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: docs/gpg-signature-verification.md
+          added: 363
+          removed: 0
+      evidence:
+        - name: docs/gpg-signature-verification.md covers problem, chosen approach (all five design questions, justified against internal/pgp/verify.go, sign.go, expiry.go, and internal/identity/resolve.go), rejected alternatives, function contract, migration plan, and drafted DES-034 ADR entry
+          status: pass
+        - name: npx markdownlint-cli2 docs/gpg-signature-verification.md
+          status: pass
+        - name: 'write set check: only docs/gpg-signature-verification.md written, no implementation code'
+          status: pass
+      open_questions:
+        - Where a rejected command-file signature is logged (warn-and-skip vs. tamperproof audit log) is left open for the wiring epic (beadle-9zh) — it depends on the audit-log design in docs/audit-beadle.tex, out of scope here.
+      prose: |
+        Read internal/pgp/verify.go, sign.go, expiry.go, internal/identity/resolve.go
+        and identity.go, internal/daemon/command.go and command_test.go, prfaq.tex's
+        Feature Appendix (feat:signing), and internal/email/config.go's GPGSigner
+        usage before designing, to ground the five required decisions in existing
+        precedent rather than inventing a parallel scheme.
+
+        Key findings that shaped the design:
+
+        - internal/identity.Resolver.ResolveHandle already exists and already
+          returns GPGKeyID from a handle's beadle.yaml extension; it just has one
+          caller (switch_identity) that always resolves the *operating* identity.
+          The design reuses it unchanged for a new purpose (resolving the *owner*
+          handle) rather than adding new identity-package plumbing.
+        - GPGSigner (email.json) is the daemon's own outbound signing key for
+          whichever identity it operates as — reusing it as the "authorized owner"
+          key would let the daemon authorize its own commands, which is the exact
+          zero-agent-authority violation the feature exists to prevent. This is
+          called out explicitly as a rejected alternative.
+        - The current Signature field's doc comment ("the Signature field exists
+          so YAML can carry the signature") is literally circular if taken as
+          self-inclusive raw-byte signing. The design resolves this with
+          canonical-subset signing (yaml.Marshal of the struct with Signature
+          cleared), which is deterministic in yaml.v3 for structs (field order,
+          not map iteration) and survives comment/formatting edits a human makes
+          to a hand-maintained command file.
+        - The existing VerifySignature(*Command, string) shape was nearly right —
+          the test fixture already passes "gpg" as a gpgBinary-shaped second
+          argument. The design keeps that shape and adds the one missing piece of
+          context (ownerKeyID) rather than redesigning the signature from scratch.
+        - Isolation (verify.go's pattern) is recommended over sign.go's
+          system-keyring pattern, with a refinement over verify.go's own exportAll:
+          import only the one known ownerKeyID rather than the whole keyring, since
+          (unlike inbound email) the key is known in advance here.
+        - CheckKeyExpiry is reused unchanged against ownerKeyID, since
+          ARCHITECTURE.md's non-expiring-key invariant is stated as a property of
+          any trusted key, not just outbound signing keys.
+        - Failure modes use a new *SignatureError (Reason + Detail), the first
+          ValidationError-shaped type in this codebase, with four distinguishable
+          reasons (missing, invalid, wrong-key, key-expired) — all fail-closed,
+          since a nil error is the only "authorized" outcome and the stub's always-
+          nil return is itself the worst-case failure mode being replaced.
+
+        The migration section is deliberately signature-only: it names the daemon-
+        config field needed (owner_handle), the startup resolution call
+        (identity.Resolver.ResolveHandle), and the call site inside loadCommand,
+        without writing any of that code, per the mission's implementation-code
+        restriction. It also flags one open design question (audit-log integration
+        for rejected signatures) as explicitly out of scope rather than silently
+        deciding it.
+    - mission: m-2026-08-30-005
+      round: 2
+      created_at: "2026-08-30T03:19:37Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: docs/gpg-signature-verification.md
+          added: 597
+          removed: 0
+      evidence:
+        - name: npx markdownlint-cli2 docs/gpg-signature-verification.md
+          status: pass
+        - name: read internal/pgp/expiry.go, verify.go, sign.go, internal/daemon/command.go, internal/identity/resolve.go to re-verify F1-F3 against current source before revising
+          status: pass
+      prose: |
+        Revised the round-1 draft in place, closing all three blocking findings. F1: added a Homedir functional-option (per go.md's functional-options convention) to pgp.CheckKeyExpiry, and specified VerifySignature calls CheckKeyExpiry against the isolated GNUPGHOME §3 builds rather than the ambient keyring, removing the split-brain and the "owner key must already be in the system keyring" precondition. F2: replaced the unspecified four-reason mapping with a full GnuPG --status-fd status-line table (GOODSIG/NO_PUBKEY/BADSIG/ERRSIG/REVKEYSIG/default), specified LC_ALL=C pinning instead of verify.go's locale-fragile stderr substring match, and justified folding REVKEYSIG into ReasonInvalid rather than adding a fifth reason (identical operator remediation, no behavioral difference). F3: added a full-40-hex-fingerprint validation requirement for GPGKeyID at config-load time, plus a post-import ambiguity guard mirroring expiry.go's existing pubCount>1 check, applied to the export/import step the design adds. Also recorded F4 (canonical-bytes round-trip test plus one shared daemon.CanonicalCommandBytes function), F5 (a default-arm test proving the closed-world switch never falls through to nil), and F6 (extending parseColonExpiry to check signing-capable subkeys, chosen over pinning gpg_key_id to a subkey fingerprint, justified against F3's primary-key-fingerprint ambiguity guard) as explicit carried-forward success criteria in a new Testing implications subsection, per instructions, rather than reopening design further. Kept the existing document structure — no disconnected "round 2" section — folding every fix into its corresponding existing section (§1, §3, §4, §5, the rejected- alternatives table, the function contract doc comment, the migration plan, and the DESIGN.md ADR draft). markdownlint-cli2 passes with zero errors. Not implemented: any code — write set was docs/gpg-signature- verification.md only, per the contract.

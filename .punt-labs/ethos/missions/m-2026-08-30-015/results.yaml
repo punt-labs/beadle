@@ -1,0 +1,121 @@
+results:
+    - mission: m-2026-08-30-015
+      round: 1
+      created_at: "2026-08-30T10:53:34Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: docs/wire-verifysignature.md
+          added: 585
+          removed: 0
+      evidence:
+        - name: docs/wire-verifysignature.md covers problem, chosen approach (six numbered decisions), rejected alternatives, migration plan, and a drafted DES-035 ADR
+          status: pass
+        - name: npx markdownlint-cli2 docs/wire-verifysignature.md
+          status: pass
+        - name: Read internal/daemon/signature.go, docs/gpg-signature-verification.md, internal/identity/resolve.go, internal/daemon/command.go, cmd/beadle-daemon/main.go, internal/paths/paths.go, internal/email/config.go, docs/audit-beadle.tex, DESIGN.md, internal/pgp/expiry.go before writing the design
+          status: pass
+        - name: Confirmed no command YAML files or signing tool exist anywhere in the repo — grep for command-file patterns and a sign subcommand both returned nothing, which drove the owner_handle-presence-as-enable-switch backward-compatibility decision
+          status: pass
+      prose: |
+        Design doc: docs/wire-verifysignature.md.
+
+        Six decisions, each with rejected alternatives:
+        1. owner_handle lives in a new daemon.json (internal/daemon/config.go),
+           distinct from email.json and ethos.yaml's agent: field. Its mere
+           presence is the feature's on/off switch -- no second
+           enforce_signatures boolean to drift from it.
+        2. Key-identifier format (full 40-hex fingerprint) is validated once at
+           daemon-config load time, in addition to VerifySignature's own
+           per-call check (defense in depth, not a replacement).
+        3. ownerKeyID/gpgBinary/audit-sink are threaded as an explicit
+           SignaturePolicy struct parameter through LoadCommands/loadCommand --
+           no package-level state, per go.md's prohibited-patterns list.
+        4. VerifySignature is called inside loadCommand, after YAML decode and
+           before validateCommand. LoadCommands distinguishes a *SignatureError
+           (skip just that file, existing behavior) from VerifySignature's own
+           operational failures (abort the whole load -- one broken gpg binary
+           shouldn't produce one warning per file).
+        5. Startup fail-closed is partial: a misconfigured owner_handle disables
+           command loading only, never the daemon, because mail polling and the
+           MCP server (a separate binary) have no dependency on the commands map
+           -- verified directly against cmd/beadle-daemon/main.go's call graph,
+           not assumed.
+        6. Backward compatibility: no command YAML files exist anywhere in this
+           repo today, and no tool exists to sign one (internal/pgp/sign.go
+           signs outbound mail only). owner_handle-presence-as-switch means
+           upgrading changes zero behavior for any deployment that hasn't
+           explicitly opted in -- there is nothing to break and nothing to
+           migrate on a deprecation timeline, because the prior stub was already
+           maximally permissive.
+
+        Item 4 (audit logging) resolves the sketch's explicitly-open decision:
+        every SignatureReason is recorded via a new small AuditSink interface
+        (completeness -- severity/alerting is a reader-side concern, not a
+        write-time filter), with an interim slog-backed implementation until a
+        real audit-log subsystem exists. Flagged and corrected a documentation
+        error along the way: docs/gpg-signature-verification.md and this
+        mission's brief both cite docs/audit-beadle.tex as "the audit-log
+        design" -- it is actually a March 2026 CLI/UX standards-compliance
+        report with no connection to a tamperproof event log. There is no
+        audit-log design or implementation anywhere in this codebase yet; the
+        design doc says so plainly and recommends docs/README.md's docs-map
+        entry be corrected as part of the implementation mission.
+
+        Drafted DES-035 ADR entry included at the end of the design doc, ready
+        to paste into DESIGN.md at merge time (DES-034 is the current highest).
+
+        No code was written -- this is a design-only mission, write set limited
+        to docs/wire-verifysignature.md as contracted.
+    - mission: m-2026-08-30-015
+      round: 2
+      created_at: "2026-08-30T10:59:41Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: docs/wire-verifysignature.md
+          added: 400
+          removed: 0
+      evidence:
+        - name: read internal/daemon/signature.go — VerifySignature contract, SignatureError/SignatureReason, fingerprintPattern
+          status: pass
+        - name: read internal/daemon/command.go — loadCommand/LoadCommands call graph, confirmed no VerifySignature caller
+          status: pass
+        - name: read internal/identity/resolve.go — confirmed ResolveHandle calls fromEthos only (no fallback), fromDefault populates Email only (no GPGKeyID concept)
+          status: pass
+        - name: read docs/gpg-signature-verification.md (DES-034) in full — confirmed migration note's "fromDefault-style fallback remains available" claim does not hold against the actual resolve.go code
+          status: pass
+        - name: searched internal/ for an audit-log implementation — none exists; confirmed docs/audit-beadle.tex is a CLI/UX compliance report, not an audit design (matches round-1 finding)
+          status: pass
+        - name: read cmd/beadle-daemon/main.go and prfaq.tex's Must Do section — confirmed no daemon.json exists today and this is a launch-blocking gap
+          status: pass
+        - name: markdownlint-cli2 docs/wire-verifysignature.md — 0 errors
+          status: pass
+      open_questions:
+        - 'Operator ruling needed (named explicitly in the design, section 1): should an entirely absent daemon.json be a hard startup failure, or should it mean signing enforcement is off with a loud slog.Warn, for the sake of an in-place upgrade path? The design recommends hard failure but does not assume its own recommendation is ratified.'
+      prose: |
+        Round 2 closes the one gap round 1 found: owner_handle's exclusive
+        dependency on ethos, with no path for a no-ethos deployment to adopt
+        this opt-in feature. Chose option (a) — added owner_gpg_key_id as a
+        direct, ethos-independent fingerprint field in the new daemon.json,
+        mutually exclusive with owner_handle (refusing to start if both are
+        set, mirroring assertSingleOwnerKey's existing ambiguous-import
+        treatment), and subject to the identical full-fingerprint validation
+        owner_handle's resolved key already gets. Updated the "Rejected
+        alternatives" table and the drafted DES-035 ADR entry to record this
+        choice and why the DES-034 migration note's fallback assumption did
+        not hold. Everything else from round 1 (daemon.json scope/shape, the
+        loadCommand call site and ordering, the slog.Error logging decision,
+        the audit-beadle.tex correction) is carried forward unchanged, since
+        the leader's reflection asked only for this one scoped fix.
+
+        Note: the round-1 file (docs/wire-verifysignature.md) was not present
+        in this worktree at round-2 start — dispatch had no artifact to build
+        on beyond the mission log's reflection text, which fully describes
+        round 1's content and the one open gap. I reconstructed the design
+        from the codebase directly (re-reading every file the reflection
+        cites) rather than from the missing file, so the document is
+        independently verified against current code, not transcribed from
+        memory of a prior draft.

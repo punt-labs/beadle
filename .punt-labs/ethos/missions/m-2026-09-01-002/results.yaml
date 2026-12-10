@@ -1,0 +1,25 @@
+results:
+    - mission: m-2026-09-01-002
+      round: 1
+      created_at: "2026-09-01T12:38:07Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.95
+      files_changed: []
+      evidence:
+        - name: read email 2575 and summarized per success_criteria (2-4 sentences, plain prose)
+          status: pass
+      prose: |
+        Jim wants a decision on which eval harness to build first for the coding-agent
+        benchmark, and whether to commit three weeks to an in-house task suite before
+        confirming that Terminal-Bench results are stable across runs — a variance check
+        he admits he hasn't done yet. Option A, SWE-bench Verified, scored 62% on a
+        50-instance trial and gives deterministic, field-comparable numbers, but it's
+        Python-only (their workload is Go/TypeScript), contamination-prone, and slow and
+        heavy enough (~4 hours, $18, 41GB of images) that it's a weekly job at best.
+        Option B, Terminal-Bench, scored 55%, is language-agnostic, cheap, and fast
+        enough to run per-PR, but its 80 tasks give a ±11-point confidence interval,
+        some end-state checks are brittle, and the in-house suite needed to make it
+        trustworthy costs roughly three weeks plus ongoing curation. Running both is
+        affordable (~$27 and five hours per cycle) but means four weeks of setup and two
+        numbers that will sometimes disagree.

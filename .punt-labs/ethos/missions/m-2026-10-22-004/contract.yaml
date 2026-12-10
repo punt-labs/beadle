@@ -1,0 +1,93 @@
+mission_id: m-2026-10-22-004
+status: escalated
+type: implement
+created_at: "2026-10-22T07:17:23Z"
+updated_at: "2026-10-22T15:36:01Z"
+closed_at: "2026-10-22T15:36:01Z"
+leader: claude
+worker: adb
+evaluator:
+    handle: kth
+    pinned_at: "2026-10-22T07:17:23Z"
+    hash: a9aaec59016f51add2cc894b68a5bd68d2048fa66bc9f8b62f291ee36fa1f4a6
+inputs:
+    ticket: beadle-fc6o
+    files:
+        - .claude/hooks/no-push-to-main.sh
+        - .claude/hooks/no-push-to-main_test.sh
+        - .tmp/missions/fc6o-f5-reflect-r1.yaml
+write_set:
+    - .claude/hooks/no-push-to-main.sh
+    - .claude/hooks/no-push-to-main_test.sh
+    - CHANGELOG.md
+success_criteria:
+    - 'Ref check: every invocation of git <any global options> push <args> is found, and denied if args name main or master as a destination in any form: bare (origin main), +main or +refs/heads/main force refspec, HEAD:main, refs/heads/main, quoted main. A source-only refspec main:feature stays allowed.'
+    - 'Ref check denies from any cwd, with no dependence on the branch check, for each of: -c core.pager=cat, --no-pager, --git-dir=<p> --work-tree=<p>, -p, --literal-pathspecs, and two options stacked.'
+    - 'Branch check: resolves scope only when the text is unambiguous (a single-line chain of unconditional cd and/or -C with no subshell, no if/then, no ||, no pushd). Multiple -C compose left to right. Multi-line commands are scanned across all lines, not aborted at the first non-matching line.'
+    - Branch check checks both the payload cwd and the resolved scope; denies if either is main or master; denies with a stated reason if either cannot be entered or has no checked-out branch.
+    - A bare push (no refspec, no remote branch arg) is denied with a stated reason when the command contains any cd, pushd, subshell, or conditional the resolver cannot prove unconditional.
+    - 'Fail closed on every dependency: an up-front check that grep, sed, awk, and git are on PATH, denying with a reason if any is missing; the scope resolver''s awk status is checked and non-zero denies; empty or unparseable stdin denies; no 2>/dev/null or || true hides a failure that leads to allow.'
+    - Every cd in the hook is `builtin cd -- "$dir" >/dev/null` or equivalent, with CDPATH unset, so stdout carries only the JSON decision.
+    - 'Header comment states the contract: ref check is the primary gate, branch check is best-effort and deny-only-broadening, GitHub branch protection is the guarantee, and a named list of lexical forms that are out of scope (variable and command-substitution indirection, eval, xargs, wrapper commands such as timeout/command/env/nice, git aliases).'
+    - Test helper asserts hook exit status 0, stdout exactly empty for allow, stdout exactly one JSON line with permissionDecision deny for deny; a crashed hook fails the case. Fallback probes keep stderr visible. The TMPDIR probe is either removed or renamed as a regression guard against reintroducing mktemp.
+    - 'New test cases, each under jq and no-jq where applicable: the six global-option deny cases plus one global-option allow to a feature branch; +main and +refs/heads/main deny; cd on line one then bare push on line two with the target on main (deny); same with the target on a feature branch (allow); git -C <wt>/.. -C repo push composed (deny when repo is on main); bare push inside a subshell or after an || guarded cd (deny, cannot prove); grep absent (deny); awk absent on the scope path with git -C <main> push (deny); non-JSON stdin (deny); a CDPATH-set cd case asserting clean stdout.'
+    - All 46 existing cases still pass, except any whose expectation the new contract changes, each such change named in the commit message.
+    - shellcheck clean on both scripts. make check passes.
+    - CHANGELOG Fixed entry for beadle-fc6o extended with a paragraph on the narrowed contract and the hardening.
+    - Commit incrementally, one commit per logical step (shared option-skipper first with tests, then each criterion group). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes. Commit on fix/push-guard-worktree. Do not push, do not create or touch PRs; the leader does that.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+context: |
+    Third and final mission on branch fix/push-guard-worktree for the
+    Claude Code PreToolUse hook .claude/hooks/no-push-to-main.sh. Prior
+    missions m-2026-10-21-001 and -005 (both closed) fixed worktree branch
+    resolution, quoted-text false matches, three stripper bypasses, and
+    -C/cd scope resolution, with a 46-case suite. Three reviews then found
+    a further class of gaps and the operator ruled on direction. The ruling
+    (option 1): narrow the hook's contract rather than chase completeness.
+
+    The contract after this mission. The DESTINATION-REF check is the
+    primary gate: it must deny any push whose arguments name main or master
+    as a destination, from any directory, regardless of git global options
+    or refspec form. The BRANCH check is a best-effort second line for a
+    bare push with no refspec; it may only ever BROADEN denial, never
+    narrow it, and it fails closed whenever it cannot be certain. GitHub
+    branch protection on main (zero bypass actors) is the actual guarantee;
+    this hook is a fast local refusal, and its header must say so. Lexical
+    limits the hook cannot see (variable or command-substitution
+    indirection, eval, xargs, wrappers like timeout/command/env, aliases)
+    are documented in the header as out of scope, not patched.
+
+    Confirmed gaps to close, all reproduced by the leader against 0c9421e:
+    - any git global option other than -C between git and push skips the
+      whole gate: git -c core.pager=cat push origin main, git --no-pager
+      push origin main, --git-dir=/--work-tree=, -p, --literal-pathspecs
+    - git push origin +main (force refspec) passes the ref check
+    - cd on one line and bare git push on the next resolves the wrong dir
+      (awk exit 0 on a non-matching record aborts the whole scan)
+    - grep absent from PATH: `grep ... || exit 0` turns status 127 into allow
+    - awk error in the scope resolver is swallowed by 2>/dev/null and falls
+      back to the payload cwd
+    - bare cd with CDPATH set prints a path to stdout, polluting the JSON
+      decision channel; cd without -- misreads a dir starting with -
+    - non-JSON or empty stdin yields empty COMMAND and allows
+    - test helper defaults got=allow and only substring-matches deny, so a
+      crashed hook passes every allow case; the fallback helper discards
+      stderr; the "TMPDIR unwritable" probe no longer exercises anything
+      since the stripper stopped using TMPDIR
+    - two automated findings establish the design rule for the branch
+      check: check BOTH the payload cwd and any resolved scope, deny if
+      either is main/master or either is unresolvable; and deny a bare
+      push outright when the command contains any cd, pushd, subshell, or
+      conditional the parser cannot prove unconditional
+
+    Design requirement, not optional: ONE shared routine that, given the
+    text after `git` in command position, skips any sequence of global
+    option tokens (anything starting with - or --, plus the following bare
+    argument for the space-separated forms -C, -c, --git-dir, --work-tree,
+    --namespace, --exec-path) and returns the subcommand and its remaining
+    args. The classification gate, the PUSH_ARGS extraction, and the scope
+    resolver all consume this one routine. No more per-site regexes
+    enumerating flags.

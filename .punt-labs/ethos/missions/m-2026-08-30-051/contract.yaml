@@ -1,0 +1,68 @@
+mission_id: m-2026-08-30-051
+status: closed
+type: implement
+created_at: "2026-08-30T20:07:40Z"
+updated_at: "2026-08-30T21:03:24Z"
+closed_at: "2026-08-30T21:03:24Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: rsc
+    pinned_at: "2026-08-30T20:07:40Z"
+    hash: 010f8751d3600952c16fe6934fefbad31e70f15e3226029caaaa2610dbcec9c0
+inputs:
+    ticket: beadle-bvo
+write_set:
+    - internal/daemon/pipeline.go
+    - internal/daemon/pipeline_test.go
+    - internal/daemon/mission.go
+    - internal/daemon/mission_test.go
+success_criteria:
+    - cmd.Prompt is no longer length-capped in buildStageContract; a prompt longer than maxContractFieldRunes survives into success_criteria intact and byte-identical
+    - a table test proves a >500-rune prompt round-trips uncapped, and that message_id/from/subject remain capped at maxContractFieldRunes (the adversarial-metadata cap is not weakened)
+    - all three silent guard clauses log a Warn carrying the pipeline ID and the underlying error; a test asserts each emits a log line rather than skipping silently
+    - the generated contract still parses as valid YAML and is still accepted by the real ethos CLI (TestBuildStageContract_ValidatesAgainstRealEthosCLI passes)
+    - go test -race -count=1 ./... passes; test count does not decrease
+    - make check passes with zero suppressions
+    - Commit incrementally -- one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass `make check`. Do not accumulate more than 30 minutes of uncommitted changes.
+budget:
+    rounds: 2
+    reflection_after_each: true
+current_round: 2
+context: |
+    Two defects in beadle-daemon's mail-triggered pipeline, both found during
+    the first live end-to-end trigger test (the code path had never run before).
+
+    DEFECT 1 (beadle-bvo, P2, correctness): buildStageContract in
+    internal/daemon/pipeline.go line ~233 escapes cmd.Prompt with
+    escapeYAMLValue. escapeYAMLValue caps at maxContractFieldRunes (500) and
+    is documented as bounding adversarial email-derived metadata
+    (message_id/from/subject). cmd.Prompt is neither adversarial nor short: it
+    comes from a GPG-signed command file authored by the recipe authorizer,
+    and it becomes the mission's success_criteria -- the worker's actual task
+    instructions. The 500-rune cap silently truncates it mid-sentence with no
+    marker and no log. Observed live: a spawned worker reported its own
+    success_criteria was cut off mid-word.
+
+    escapeYAMLPipe (internal/daemon/mission.go line ~76) already performs
+    identical escaping with no length cap, for exactly this reason ("pipe data
+    can be up to 1MB"). Use it for cmd.Prompt. Update its doc comment so it
+    describes its real role -- uncapped escaping for trusted, potentially-long
+    content -- rather than naming only pipe output. Leave escapeYAMLValue and
+    its 500-rune cap alone: that cap is correct for the adversarial metadata
+    fields it was written for.
+
+    DEFECT 2 (beadle-5k5, P3, silent failure): three guard clauses abandon
+    work with no log line, so an operator sees a pipeline that simply did not
+    reply and has nothing to diagnose from.
+      - pipeline.go ~line 178, auto-reply: `if err := ValidateArgs(...); err
+        == nil {` -- the error branch is empty. Invert to an early guard that
+        logs a warning with the error, matching the sibling
+        "auto-reply runner not registered" warn two lines below.
+      - pipeline.go ~line 375, fireElse: `if err := ValidateArgs(...); err !=
+        nil { return }` -- bare return, no log.
+      - pipeline.go ~line 381, fireElse: `runner, ok := e.Runners[...]; if !ok
+        { return }` -- bare return, no log, while the auto-reply path logs the
+        same condition. Make them consistent.
+    Log at Warn via e.Logger with the pipeline ID and the underlying error,
+    following the field conventions already used in this file.

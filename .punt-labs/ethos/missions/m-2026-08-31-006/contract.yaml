@@ -1,0 +1,45 @@
+mission_id: m-2026-08-31-006
+status: closed
+type: implement
+created_at: "2026-08-31T14:09:21Z"
+updated_at: "2026-08-31T14:10:33Z"
+closed_at: "2026-08-31T14:10:33Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: djb
+    pinned_at: "2026-08-31T14:09:21Z"
+    hash: 312c243927c1f796362b44d8261baa86c2fde9c2d8dc2e5ce149f7fff653d623
+inputs:
+    ticket: beadle-7gm
+write_set:
+    - Makefile
+    - cmd/beadle-daemon/init_cmd.go
+    - cmd/beadle-daemon/init_cmd_test.go
+    - cmd/beadle-daemon/sign_cmd.go
+    - cmd/beadle-daemon/sign_cmd_test.go
+    - cmd/beadle-daemon/verify_cmd.go
+    - cmd/beadle-daemon/verify_cmd_test.go
+    - examples/recipes/README.md
+    - examples/recipes/docs-ask.yaml
+    - examples/recipes/sysreport.yaml
+    - internal/daemon/spawner_test.go
+    - internal/daemon/templates.go
+    - internal/daemon/templates_test.go
+    - scripts/beadle-sysreport
+success_criteria:
+    - Successor to m-2026-08-31-005, which was closed escalated purely for write_set scope -- the leader authorized three files in conversation without adding them to the immutable contract. No code changes are required; the work is complete and independently verified.
+    - write_set here is derived from git diff --name-only main..HEAD, so it matches what was actually touched rather than what was predicted
+    - beadle-daemon init writes daemon.json naming the authorizer key, refuses to clobber without --force
+    - beadle-daemon sign canonicalizes via daemon.CanonicalCommandBytes and verifies its own output before writing; an actionable error names the gpg-passphrase credential chain when the key is protected and no credential is stored
+    - beadle-daemon verify reports good/missing/wrong-key/key-expired/invalid and exits non-zero on anything but good, resolving the authorizer key from daemon.json by default
+    - MCPServerConfig supports http transport with omitempty so stdio entries emit byte-identical JSON; context7 registered
+    - Makefile discovers shell scripts by shebang so extensionless scripts/beadle-sysreport is linted
+    - make check passes; .bin/verify-recipe-path.sh reports 22 passed, 0 failed, 0 skipped against the real build
+budget:
+    rounds: 1
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []

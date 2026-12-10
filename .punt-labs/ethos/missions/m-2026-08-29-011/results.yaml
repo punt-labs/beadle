@@ -1,0 +1,89 @@
+results:
+    - mission: m-2026-08-29-011
+      round: 1
+      created_at: "2026-08-29T13:56:53Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: CHANGELOG.md
+          added: 12
+          removed: 10
+        - path: cmd/beadle-email/install.go
+          added: 10
+          removed: 7
+        - path: cmd/beadle-email/install_test.go
+          added: 59
+          removed: 15
+        - path: internal/mcp/identity_tools_test.go
+          added: 9
+          removed: 5
+        - path: internal/mcp/tools_test.go
+          added: 9
+          removed: 7
+      evidence:
+        - name: go test ./cmd/beadle-email/... -run 'TestInstallCmd|TestDoctorCmd|TestStatusCmd|TestLoadConfigForCmd' -race -v
+          status: pass
+        - name: make check (gofmt/vet/staticcheck/markdownlint/go test -race -count=1 ./...) after each commit
+          status: pass
+      prose: |
+        Round 6 of beadle-8gq, the three items the leader scoped in the
+        mission contract, no additional scope pulled in.
+
+        1. install.go's design call (implemented as directed, not re-derived):
+           step 4 no longer sets doctorCmd's -c/--config flag at all — it
+           just calls doctorCmd.RunE(doctorCmd, nil). doctorConfig's own
+           default (email.DefaultConfigPath()) already equals the root path
+           install ensures exists, and is the correct fallback argument to
+           loadConfigForCmd's identity-scoped-over-fallback precedence when
+           no identity resolves or its config is absent.
+
+        2. TestInstallCmd_DoctorStepReportsJustWrittenConfig replaced with
+           two tests: TestInstallCmd_DoctorStepReportsRootConfigWhenNoIdentity
+           (no identity resolves -> install's doctor step reports the root
+           config) and TestInstallCmd_DoctorStepMatchesBareDoctorWhenIdentityConfigExists
+           (an identity-scoped config also exists and loads cleanly ->
+           install's doctor step reports that path instead, and a
+           bare `doctor` run immediately after agrees exactly). The
+           no-identity test needed one extra wrinkle: doctorCmd's -c/--config
+           flag default is baked in at package init from whatever HOME was
+           set when the test binary started, not the per-test fake HOME —
+           a test-binary-only artifact (a real process's HOME never changes
+           mid-run). Reset the flag's underlying Value (not via FlagSet.Set,
+           which would mark it Changed and take the explicit-flag branch
+           instead of the fallback branch under test) to the current test's
+           expected default, with the pristine value snapshotted and
+           restored via t.Cleanup registered before runRootCmd's own
+           snapshot, so LIFO ordering leaves no leaked flag state for later
+           tests. Both new tests pass; verified install and a subsequent
+           bare doctor invocation report the identical config path.
+
+        3. Two documentation corrections:
+           - CHANGELOG.md's doctor/status precedence bullet described round
+             4/5's forced -c/--config, now reverted; reworded to describe
+             install's actual final behavior (report on whatever config is
+             in effect, matching a bare doctor run).
+           - CHANGELOG.md's panic-fix bullet claimed the eager
+             DefaultConfigPath()-as-argument pattern fired unconditionally
+             on every poll tick/tool invocation regardless of success.
+             Diffed poller.go/poll_tools.go against main directly: on main
+             both call sites called LoadConfig(idCfgPath) first and only
+             fell back to LoadConfig(DefaultConfigPath()) inside the
+             os.ErrNotExist branch — the eager-unconditional form never
+             existed there. Reworded to the real, narrower main-branch risk:
+             a HOME-resolution failure while falling back to the default
+             config could panic instead of returning an error.
+           - internal/mcp/tools_test.go's
+             TestResolveIdentityAndConfig_DataDirFailureErrorsNotPanics and
+             internal/mcp/identity_tools_test.go's
+             TestSwitchIdentity_DataDirFailureDoesNotPanic had their doc
+             comments reworded from "regression guard" to characterization-
+             test framing, per the mission's finding that both already pass
+             unchanged against the pre-fix code. Neither test was touched
+             beyond the comment — both still correctly pin current
+             behavior.
+
+        Three commits (d20e16a, 51286de, efc1819), each passing make check
+        before the next. Committed locally on
+        fix/doctor-identity-config-fallback; no push, no PR, per the
+        mission's instructions.

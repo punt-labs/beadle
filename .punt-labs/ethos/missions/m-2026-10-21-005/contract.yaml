@@ -1,0 +1,57 @@
+mission_id: m-2026-10-21-005
+status: closed
+type: implement
+created_at: "2026-10-21T08:34:01Z"
+updated_at: "2026-10-22T07:16:36Z"
+closed_at: "2026-10-22T07:16:36Z"
+leader: claude
+worker: adb
+evaluator:
+    handle: kth
+    pinned_at: "2026-10-21T08:34:01Z"
+    hash: a9aaec59016f51add2cc894b68a5bd68d2048fa66bc9f8b62f291ee36fa1f4a6
+inputs:
+    ticket: beadle-fc6o
+    files:
+        - .claude/hooks/no-push-to-main.sh
+        - .claude/hooks/no-push-to-main_test.sh
+write_set:
+    - .claude/hooks/no-push-to-main.sh
+    - .claude/hooks/no-push-to-main_test.sh
+    - CHANGELOG.md
+success_criteria:
+    - If the push invocation carries `-C <dir>`, the branch is resolved in <dir>; a relative <dir> resolves against the payload cwd.
+    - If the command has `cd <dir>` in command position before the push invocation, the branch is resolved in <dir>; a relative <dir> resolves against the payload cwd. Only the last cd before the push governs.
+    - When the resolved directory cannot be entered, or `git branch --show-current` fails or returns empty, the hook denies with a reason line saying the branch could not be determined. No fall-through to allow.
+    - The header comment states the scope honestly - destination-ref check is the primary gate from any directory, the branch check is the second line for a bare push with no refspec.
+    - 'Test cases added, each run under jq and no-jq: git -C <main-checkout> push from the feature worktree cwd (deny); git -C <feature-worktree> push origin feat/example from the main-checkout cwd (allow); cd <main-checkout> && git push from the worktree cwd (deny); cd <feature-worktree> && git push origin feat/example from the main-checkout cwd (allow); payload cwd a non-repo directory with a plain push (deny); detached HEAD in a temp repo with a plain push (deny); a relative -C and a relative cd resolved against cwd (one deny, one allow).'
+    - All existing 30 cases still pass.
+    - CHANGELOG.md Fixed entry for beadle-fc6o extended with one sentence covering this.
+    - make check passes.
+    - Commit incrementally, one commit per logical step (test then fix, then CHANGELOG). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes. Commit on fix/push-guard-worktree. Do not push, do not create or touch PRs; the leader does that.
+budget:
+    rounds: 1
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: |
+    Follow-on to m-2026-10-21-001 (closed, budget exhausted), same branch
+    fix/push-guard-worktree, same worker. That mission fixed the worktree
+    branch resolution, the quoted-text false match, and two stripper
+    bypasses, with a 30-case suite. One finding from the automated security
+    review arrived after round 2 was submitted and is still open.
+
+    F5 (MEDIUM): the branch check resolves at the payload cwd, but the push
+    can run somewhere else. Reproduced against 58c873b with a temp repo on
+    main: `git -C <that repo> push` from a feature-branch cwd is ALLOWED;
+    `cd <that repo> && git push` is ALLOWED. And at line 194 the cd has
+    `|| true` and an empty BRANCH falls through, so a cwd that is not a repo,
+    or a detached HEAD, is also ALLOWED. The destination-ref check is the
+    primary gate and works from any directory; the branch check is the
+    second line and exists for a bare `git push` with no refspec. This gap
+    predates the mission (the old hook had it with CLAUDE_PROJECT_DIR).
+
+    Rejected remedy: denying any command that contains `cd`. Compound
+    commands are normal in this org's workflow; block only what is unsafe.

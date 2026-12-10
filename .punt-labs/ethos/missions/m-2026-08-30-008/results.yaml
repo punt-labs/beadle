@@ -1,0 +1,76 @@
+results:
+    - mission: m-2026-08-30-008
+      round: 1
+      created_at: "2026-08-30T04:26:02Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.85
+      files_changed:
+        - path: .tmp/review-gpg-signature-verification.md
+          added: 239
+          removed: 0
+      evidence:
+        - name: full diff read via git show/git diff <ref>:<path> against fix/gpg-signature-verification (branch checked out elsewhere; reviewed from this isolated worktree)
+          status: pass
+        - name: silent-failure sweep of internal/daemon/signature.go and internal/pgp/expiry.go
+          status: pass
+        - name: error-message-style check against punt-kit/standards/go.md Sec.5 and internal/pgp/sign.go, verify.go precedent
+          status: pass
+        - name: naming/idiom check against punt-kit/standards/go.md Sec.3-4, .claude/rules/go-standards.md
+          status: pass
+        - name: test-structure review of signature_test.go and expiry_test.go (t.Helper, t.Skip, no hardcoded live fingerprints, no timing assumptions)
+          status: pass
+        - name: dead-code / unused-export check (git grep VerifySignature across the branch; confirmed deferred wiring is documented, not orphaned)
+          status: pass
+        - name: make docs (markdownlint)
+          status: pass
+        - name: make check lint-strict step
+          status: fail
+      prose: |
+        General Go-quality review of the DES-034 signature-verification diff.
+        Cryptographic correctness was explicitly out of scope per the mission
+        brief (already reviewed three times by djb) and was not re-examined.
+
+        One should-fix: internal/daemon/signature.go:168-173
+        (assertSingleOwnerKey) classifies any gpg --list-keys cmd.Run() failure
+        as a *SignatureError{ReasonInvalid}, even when the failure is
+        operational rather than key-not-found -- inconsistent with the sibling
+        importOwnerKey (:143, :152 in the same file), which keeps its
+        export/import cmd.Run() failures as unwrapped operational errors two
+        calls earlier in the same import/assert chain. Checked and explicitly
+        did NOT flag the similar-looking CheckKeyExpiry-error-to-ReasonKeyExpired
+        fold at signature.go:108 -- that one is ratified by DES-034 Sec.5's
+        failure-mode table, unlike the assertSingleOwnerKey case.
+
+        Two nits: signature.go:238 (in verifyDetachedSignature) discards gpg's
+        stderr via io.Discard, unlike every other gpg invocation in the same
+        file, which folds captured stderr into the error Detail -- loses
+        diagnostic detail on the "unrecognized outcome" default branch. And
+        expiry_test.go's new fingerprintOf duplicates the existing helper of the
+        same name already in verify_test.go (same package).
+
+        Verified VerifySignature has no call site outside its own tests
+        (git grep across the branch) -- confirmed intentional and deferred to
+        beadle-9zh per DESIGN.md and docs/gpg-signature-verification.md, not
+        dead code. Confirmed the old stub and its one test were removed cleanly
+        with no orphaned callers.
+
+        Naming, error-message style, test structure, and dead-code checks came
+        back clean against punt-kit/standards/go.md and existing codebase
+        precedent -- each category's "checked and found clean" statement,
+        including what was specifically checked, is in the write-up.
+
+        make docs (markdownlint) passed clean. make check's lint-strict step
+        failed on a pre-existing gosec finding in
+        internal/secret/keychain_linux.go referenced via a ../../../ path
+        prefix outside internal/daemon and internal/pgp -- this is the known
+        nested-worktree tooling artifact the mission brief names explicitly,
+        not a defect introduced by this diff and not in this mission's write
+        set. Recorded as evidence status "fail" for transparency, not as a
+        finding against the reviewed diff.
+
+        Findings written to .tmp/review-gpg-signature-verification.md with
+        severity and exact file:line references per category (silent failures,
+        error-message quality, naming/idiom, test structure, dead code, other).
+        Budget is 1 round with no fix cycle, so all findings are left for the
+        leader to triage rather than fixed here.

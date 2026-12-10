@@ -1,0 +1,64 @@
+results:
+    - mission: m-2026-08-30-027
+      round: 1
+      created_at: "2026-08-30T16:13:59Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.97
+      files_changed:
+        - path: cmd/beadle-daemon/main.go
+          added: 21
+          removed: 25
+        - path: cmd/beadle-daemon/main_test.go
+          added: 53
+          removed: 12
+      evidence:
+        - name: make check
+          status: pass
+        - name: go test -race -count=1 ./cmd/beadle-daemon/...
+          status: pass
+        - name: TestResolveDaemonOwnerKeyID_MissingConfigIsSilent asserts loadCommandsEnabled == false and no Error log for absent daemon.json
+          status: pass
+        - name: TestLoadDaemonCommands_AbsentConfigNeverCallsLoadCommands (new) proves end-to-end that LoadCommands is never invoked and the returned map is empty when daemon.json is absent
+          status: pass
+      prose: |
+        Changed resolveDaemonOwnerKeyID's os.ErrNotExist branch to return
+        ("", false) instead of ("", true), so an absent daemon.json now
+        disables command loading the same way a present-but-unresolvable one
+        already does -- matching the "zero agent authority" invariant in
+        docs/ARCHITECTURE.md. loadDaemonCommands needed no change: it already
+        treats loadCommandsEnabled == false as "never call daemon.LoadCommands,
+        commands stays an empty map."
+
+        The silence distinction is preserved exactly: the absent-file branch
+        still returns before any logger call, so it never logs at Error (only
+        the pre-existing loadDaemonCommands Warn line fires, unchanged from
+        before). Only the present-but-unresolvable branches (unreadable file,
+        malformed JSON, unresolvable owner) still log at Error.
+
+        Updated both functions' doc comments to describe the new behavior
+        instead of the old "absent config = legacy unsigned loading" framing.
+
+        Test changes:
+        - TestResolveDaemonOwnerKeyID_MissingConfigIsSilent: flipped the
+          loadEnabled assertion from True to False, kept the empty-keyID and
+          no-Error-log assertions, updated the doc comment and message text.
+        - TestLoadDaemonCommands_DisabledNeverCallsLoadCommands: doc comment
+          updated to clarify it covers the present-but-unresolvable-config
+          case specifically, since "disabled" is no longer a single-cause
+          state.
+        - Added TestLoadDaemonCommands_AbsentConfigNeverCallsLoadCommands: an
+          end-to-end test that calls resolveDaemonOwnerKeyID with a
+          nonexistent config path, feeds its result into loadDaemonCommands
+          against a directory containing a command file that would load
+          successfully with signature verification skipped, and asserts the
+          resulting commands map is empty. Mirrors the existing
+          TestLoadDaemonCommands_DisabledNeverCallsLoadCommands pattern for
+          the newly-changed absent-config case.
+
+        internal/daemon/command_test.go was in the write set but needed no
+        change: it tests daemon.LoadCommands directly, which this mission
+        does not touch, and the new end-to-end coverage belongs with
+        resolveDaemonOwnerKeyID/loadDaemonCommands in
+        cmd/beadle-daemon/main_test.go, where the two functions under test
+        already live.

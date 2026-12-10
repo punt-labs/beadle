@@ -1,0 +1,8 @@
+id: d-2026-09-02-021
+tier: B
+mission: m-2026-09-02-009
+parent_session: 333a9105-2090-4f76-99c4-7d2848b336df
+agent_type: bwk
+created_at: "2026-09-02T13:37:11Z"
+closed_at: "2026-09-02T13:46:38Z"
+verdict: pass

@@ -1,0 +1,71 @@
+results:
+    - mission: m-2026-08-30-022
+      round: 1
+      created_at: "2026-08-30T11:53:39Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.93
+      files_changed:
+        - path: internal/daemon/config.go
+          added: 9
+          removed: 0
+        - path: internal/daemon/command.go
+          added: 40
+          removed: 8
+        - path: internal/daemon/command_test.go
+          added: 71
+          removed: 10
+        - path: cmd/beadle-daemon/main.go
+          added: 59
+          removed: 26
+        - path: cmd/beadle-daemon/main_test.go
+          added: 95
+          removed: 4
+      evidence:
+        - name: make check (lint + govulncheck + markdownlint + go test -race -count=1 ./...)
+          status: pass
+        - name: go test -race -count=1 -v ./cmd/beadle-daemon/... -run 'TestResolveDaemonOwnerKeyID|TestLoadDaemonCommands'
+          status: pass
+        - name: go test -race -count=1 -v ./internal/daemon/... -run TestLoadCommands_SignatureEnforcement
+          status: pass
+      prose: |
+        Fixed all four local-review findings against feat/wire-verifysignature,
+        committed as three logical steps (each passing make check):
+
+        1. Finding 4 (config.go doc comment, cheap): stated the OwnerHandle/
+           OwnerGPGKeyID mutual-exclusivity invariant and that a freshly-parsed
+           Config isn't validated until ResolveOwnerKeyID runs.
+
+        2. Findings 2+3 (command.go/command_test.go): LoadCommands and
+           loadCommand now take a *slog.Logger (nil falls back to
+           slog.Default(), so the package-level slog.SetDefault/
+           installCapturingHandler pattern in the existing tests keeps working
+           unchanged). Added an unexported verificationError wrapper so
+           LoadCommands can tell an operational VerifySignature failure (gpg
+           binary missing/unusable, temp dir creation failing) apart from a
+           *SignatureError (a definitive signature verdict) and from an
+           ordinary parse/validation failure -- the operational case now logs
+           at a distinct Error level instead of folding into the generic
+           "skip invalid command file" Warn. New tests: an operational failure
+           while ownerKeyID != "" produces the distinct log, and a rejection is
+           observable through an explicitly passed logger, not just the
+           package default.
+
+        3. Finding 1 (CRITICAL, main.go/main_test.go): resolveDaemonOwnerKeyID
+           now returns (ownerKeyID string, loadCommandsEnabled bool), so "never
+           opted in" (absent daemon.json) is distinguishable from "opted in and
+           it didn't take effect" (present daemon.json that fails to resolve --
+           ambiguous fields, unresolvable handle, malformed fingerprint). The
+           latter now disables command loading entirely: runCmd's call site
+           (via the extracted, independently-testable loadDaemonCommands
+           helper) never invokes daemon.LoadCommands at all in that case, so a
+           misconfigured daemon.json can no longer silently fall through to
+           loading every command file unsigned. The startup "commands loaded"
+           log line also reports signature_enforcement (ownerKeyID != "").
+           Regression test (TestLoadDaemonCommands_DisabledNeverCallsLoadCommands)
+           proves this by putting a file in cmdDir that WOULD load successfully
+           under the old ownerKeyID=="" fallthrough, and asserting it does not
+           load when loadCommandsEnabled is false.
+
+        All four success-criteria items and the required new-test coverage are
+        satisfied. make check is clean (zero suppressions) after every commit.

@@ -1,0 +1,43 @@
+mission_id: m-2026-08-29-015
+status: closed
+type: implement
+created_at: "2026-08-29T16:35:18Z"
+updated_at: "2026-08-29T17:03:04Z"
+closed_at: "2026-08-29T17:03:04Z"
+leader: claude
+worker: bwk
+evaluator:
+    handle: rsc
+    pinned_at: "2026-08-29T16:35:18Z"
+    hash: 96916f49bd35583629553d2da3fdaca25975fac0de90a13797d1055c40c1c12a
+inputs:
+    ticket: beadle-3eo
+write_set:
+    - Makefile
+    - .golangci.yml
+    - .github/workflows/test.yml
+    - CLAUDE.md
+    - cmd/
+    - internal/
+success_criteria:
+    - 'H1 (build-breaking, verified empirically with GOOS=linux GOARCH=386 go build): every ''if n > math.MaxUint32'' / ''n = math.MaxUint32'' pattern comparing/assigning an int against math.MaxUint32 (internal/email/imap.go:113-115 UnreadCount, imap.go:363-364 recencySet, internal/testserver/imap.go''s Select and Search) is replaced with a portable form that doesn''t overflow a 32-bit int -- e.g. ''if uint64(n) > math.MaxUint32'' for the comparison, or compare against math.MaxInt32 when the domain is genuinely int-sized. Verify the fix with GOOS=linux GOARCH=386 go build ./... after'
+    - 'H2: recencySet''s ''if count < 0 { count = 0 }'' branch is removed -- the function''s own doc comment states ''count must lie in [1, numMessages]'', and both call chains (CLI --count and MCP count params) already validate count>0 before reaching clampCount/recencySet, so this branch defends against a documented-impossible precondition (CLAUDE.md: ''Don''t add error handling, fallbacks, or validation for scenarios that can''t happen''). Keep only the portable overflow-safe width clamp from H1. Rename the misleading countU variable (still typed int, name implies unsigned) to something accurate, or drop it if the clamp logic simplifies without it'
+    - 'H3: the G306 permission sweep is corrected -- internal/enable/enable.go:77 (guidePath, the deposited public CLAUDE.md user guide) and :98 (markerPath, the ''enabled'' marker that beadle''s own CLAUDE.md says is committed via PR) and cmd/beadle-email/identity_cmd.go:137 (.punt-labs/ethos.yaml, which beadle''s CLAUDE.md calls ''the repo-local pin and stays tracked'') are reverted to their original, broadly-readable mode (0o644) with a scoped ''#nosec G306 -- tracked/public doc, not a secret'' comment, since none of the three hold credentials and git always records 100644 regardless of on-disk mode. Separately, internal/email/config.go:254''s ''tmp.Chmod(0o640)'' -- the actual credential-adjacent config file, which the original G306 sweep missed because gosec''s os.WriteFile/os.OpenFile pattern doesn''t match a *os.File.Chmod call -- is tightened to 0o600 to match every other credential-adjacent file in this codebase (secrets/, contacts.json, etc. all use 0o600)'
+    - 'M4: internal/mcp/table.go''s ''varIdx >= 0 && varIdx < len(cols)'' guard (both call sites) is either (a) removed as provably-dead code per CLAUDE.md''s no-impossible-validation rule, replaced by a ''#nosec G602 -- varIdx is bounded 0..len(cols)-1 or -1 by the same range loop that bounds cols'' comment -- report to the leader as a new suppression needing approval if you choose this path -- or (b) made real and complete by also guarding the still-unguarded ''widths[varIdx]'' access a few lines below within the same conditional. Prefer (b) if it doesn''t meaningfully complicate the function, since it needs no new operator approval'
+    - 'M5: internal/identity/migrate.go''s copyFileIfNeeded now removes the partially-written dst file (os.Remove(dst), best-effort) before returning a Close() error -- the O_CREATE|O_WRONLY|O_EXCL open means a dst left on disk after a failed Close makes every subsequent migration attempt fail permanently with EEXIST'
+    - 'M6: internal/testserver/imap.go''s Move completes the source mailbox mutation (s.selected.messages = remaining, or equivalent) before returning on a WriteExpunge error, or aggregates that error after the loop completes -- currently a mid-loop return on that error leaves a message appended to the destination mailbox but not removed from the source, an inconsistent state in the fake IMAP backend'
+    - 'M7: cmd/beadle-email/email_cmd.go''s printMessages wraps its three bare ''return err'' results from fmt.Fprintln/Fprintf failures with context (e.g. fmt.Errorf("write output: %w", err)), matching every other error in the file, per go.md section 5'
+    - 'L8: internal/email/config_test.go''s TestCredentialMethods_Exist(_ *testing.T) either gets a real assertion or is deleted -- as written it renamed its *testing.T to _ specifically because the test asserts nothing and cannot fail, and it also invokes the real keychain/pass resolution chain as a side effect for no verified purpose'
+    - 'L9: pin golangci-lint/staticcheck/govulncheck versions ONCE each in Makefile variables (e.g. GOLANGCI_LINT_VERSION, STATICCHECK_VERSION, GOVULNCHECK_VERSION) referenced by both the Makefile targets and .github/workflows/test.yml, instead of the version string hardcoded twice per tool -- this directly serves the bead''s own purpose (eliminating version-pin drift) even though mcp-proxy itself doesn''t do this'
+    - 'L10: the format Makefile target is changed to run the golangci-lint fmt subcommand (gofumpt+goimports, matching lint-strict''s formatters) instead of plain gofmt -s -w, so ''make format'' actually produces output that satisfies ''make check'' -- currently a developer running make format can still fail the gate'
+    - 'L11: CLAUDE.md''s Build & Run section, which still documents make check as running ''(gofmt, vet, staticcheck, markdownlint, tests)'', is updated to reflect the actual current composition (golangci-lint via lint-strict, govulncheck, staticcheck, markdownlint, tests)'
+    - make check passes end to end, including GOOS=linux GOARCH=386 go build ./internal/email/... ./internal/testserver/... succeeding as a manual spot-check for H1 (this repo's own build matrix is 64-bit only per docs/ARCHITECTURE.md, so this check does not need to become a permanent CI job -- verify it manually, don't add a new CI target for it)
+    - commit incrementally, one commit per finding or tightly related group of findings, each passing make check
+budget:
+    rounds: 3
+    reflection_after_each: true
+current_round: 1
+round_decisions:
+    version: 1
+    entries: []
+context: 'Round 3 of beadle-3eo (mission m-2026-08-29-014, closed escalated). A second independent local review found real defects in round 1/2''s lint fixes, verified directly by the leader before writing this contract: H1 (32-bit build breakage) was reproduced empirically with GOOS=386 go build; H2 and H3 were confirmed by reading the actual code and its call chains. This round fixes what was verified real; M4''s two options are left to your judgment since (b) avoids needing another operator round. Everything else round 1/2 already did (errcheck, revive, errorlint, bodyclose fixes, the two operator-approved G101/G204 suppressions, the golangci-lint/govulncheck adoption itself) stands and should not be touched or re-litigated.'

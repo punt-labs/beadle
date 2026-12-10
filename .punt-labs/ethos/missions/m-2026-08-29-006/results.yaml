@@ -1,0 +1,101 @@
+results:
+    - mission: m-2026-08-29-006
+      round: 1
+      created_at: "2026-08-29T13:03:52Z"
+      author: mdm
+      verdict: pass
+      confidence: 0.9
+      files_changed:
+        - path: internal/email/config.go
+          added: 9
+          removed: 8
+        - path: internal/email/config_test.go
+          added: 23
+          removed: 0
+        - path: internal/mcp/tools.go
+          added: 4
+          removed: 11
+        - path: internal/mcp/tools_test.go
+          added: 19
+          removed: 0
+        - path: cmd/beadle-email/email_cmd.go
+          added: 22
+          removed: 14
+        - path: cmd/beadle-email/email_cmd_test.go
+          added: 46
+          removed: 0
+        - path: cmd/beadle-email/admin_cmd_test.go
+          added: 38
+          removed: 29
+        - path: CHANGELOG.md
+          added: 33
+          removed: 15
+      evidence:
+        - name: go build ./...
+          status: pass
+        - name: go vet ./...
+          status: pass
+        - name: go test -race -count=1 ./...
+          status: pass
+        - name: make check
+          status: pass
+      prose: |
+        Finished the consolidation round 3 identified as incomplete: two
+        duplicate implementations of the identity-config-with-fallback rule
+        remained after round 2, plus test-hygiene and CHANGELOG defects.
+
+        1. email.LoadIdentityConfig (internal/email/config.go) now treats an
+           id with id.Email == "" the same as a nil id (fallbackPath directly,
+           no call to paths.IdentityConfigPath with an empty string), and wraps
+           a paths.IdentityConfigPath failure as "identity config path: %w" —
+           this is the one place that error originates, so wrapping it there
+           gives every caller (poller.go, poll_tools.go, doctorCmd/statusCmd,
+           email_cmd.go, mcp/tools.go) the specific diagnostic poll_tools.go's
+           setPollInterval lost in round 2, without any of them recomputing
+           the path themselves.
+
+        2. cmd/beadle-email/email_cmd.go's resolveConfig (used by
+           list/search/read/send/reply/move/mark/folders) now calls
+           email.LoadIdentityConfig for the final identity-config load step
+           instead of email.LoadConfig + slog.Warn. This is the deliberate,
+           disclosed behavior change: once an identity is known and its
+           directory exists, a corrupt identity config is now a hard error
+           instead of a silent fallback to --config. The three upstream
+           soft-fallback branches (no resolver, resolve error, data/identity
+           dir unavailable) are unchanged and pass id=nil into
+           LoadIdentityConfig, matching its own nil-id semantics.
+
+        3. internal/mcp/tools.go's resolveIdentityAndConfig is a pure dedup
+           onto email.LoadIdentityConfig — it was already fail-closed. Its own
+           identity resolution, session-override, and EnsureIdentityDir
+           auto-migration steps are untouched; internal/daemon/handler.go
+           remains untouched per the mission's explicit scope note.
+
+        4. cmd/beadle-email/admin_cmd_test.go: replaced resetConfigFlag
+           (recomputed email.DefaultConfigPath() at t.Cleanup time, racing
+           LIFO cleanup ordering against a test's own t.Setenv("HOME", ...)
+           restore) with snapshotConfigFlag, which captures the flag's value
+           and Changed state before the command runs. runRootCmd now uses
+           this and also returns Execute's error, so
+           TestStatusCmd_FailsClosedOnCorruptIdentityConfig routes through it
+           instead of driving rootCmd.SetArgs/g.JSON directly and leaking
+           both into whatever test runs next.
+
+        5. CHANGELOG.md: corrected the false claim that doctor previously
+           ignored an explicit -c/--config (it always honored -c on main; it
+           just never fell back to the identity-scoped config at all — only
+           status ignored -c, unconditionally). Extended the "implemented
+           once" claim to name email_cmd.go and mcp/tools.go, now true after
+           this round, and added a new bullet disclosing the CLI fail-closed
+           behavior change from item 2 above.
+
+        Note on write-set discipline: my first pass at item 3's regression
+        test landed in internal/mcp/handler_test.go, which is outside this
+        mission's write set. Caught it before submitting and moved it to a
+        whitebox test in tools_test.go (constructing *handler directly against
+        a testenv.Env resolver) in a follow-up commit; handler_test.go is
+        net-zero across the round (git diff <round-start> HEAD -- handler_test.go
+        is empty).
+
+        make check (gofmt/vet/staticcheck/markdownlint/go test -race) passes.
+        Committed incrementally: one commit per logical step, each green.

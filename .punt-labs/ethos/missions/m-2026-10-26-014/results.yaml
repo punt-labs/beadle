@@ -1,0 +1,152 @@
+results:
+    - mission: m-2026-10-26-014
+      round: 1
+      created_at: "2026-10-26T17:41:44Z"
+      author: bwk
+      verdict: pass
+      confidence: 0.92
+      files_changed:
+        - path: internal/daemon/handler.go
+          added: 14
+          removed: 0
+        - path: internal/daemon/handler_test.go
+          added: 62
+          removed: 0
+        - path: internal/daemon/pipeline.go
+          added: 128
+          removed: 62
+        - path: internal/daemon/pipeline_test.go
+          added: 322
+          removed: 59
+        - path: internal/daemon/runner.go
+          added: 33
+          removed: 10
+        - path: internal/daemon/runner_test.go
+          added: 44
+          removed: 24
+        - path: internal/daemon/templates.go
+          added: 40
+          removed: 5
+        - path: internal/daemon/templates_test.go
+          added: 68
+          removed: 13
+      evidence:
+        - name: go test -race -count=1 ./... (via make test)
+          status: pass
+        - name: make lint lint-strict (worktree-only G204 artifact only, paths begin with ../)
+          status: pass
+        - name: gofmt -s -l internal/daemon/pipeline.go (clean)
+          status: pass
+        - name: 'test count: 127 before this mission''s base (c189c17) vs 140 now, net +13, never decreased'
+          status: pass
+        - name: TestStagePayloadText_HostileBodies covers all 7 required hostile cases plus the production path
+          status: pass
+      prose: |
+        Addressed all six success criteria from the re-scoped mission in three commits:
+
+        1. 10c3d6d fix(daemon): carry truncation/sanitization state from its one
+           decision point, add per-render fence nonce. Covers criteria 1, 2, 3,
+           and 5:
+           - Criterion 1: Pipeline gains BodyTruncated/BodySanitized
+             (json-persisted). Executor.Run sanitizes and caps the body exactly
+             once; the marker is stripped before storing. fenceField takes
+             truncated/sanitized as parameters, never recomputes them.
+           - Criterion 2: Pipeline.PipeTruncated (transient, reset before each
+             stage) carries the pipe's truncation state from CLIRunner.Run/
+             runOutput/runCompound -- the only places that decide it -- through
+             to ClaudeRunner.Run's StagePayload. truncationMarker no longer
+             reaches any fenced value or a CLIRunner's returned string; grep
+             confirms it is used only inside capRunes's own definition and at
+             strings.TrimSuffix call sites that remove it before storage.
+           - Criterion 3: BuildSystemPromptForTools generates one fresh 8-byte
+             crypto/rand nonce per render (genFenceNonce) and stagePayloadText
+             stamps every begin/end fence line with it; the STAGE INPUT header
+             states the rule explicitly. A crypto/rand failure is returned as
+             an error, never swallowed.
+           - Criterion 5 (partial): handler.go logs Warn when fetchBody
+             succeeds with an empty or whitespace-only body (a PGP-signed empty
+             body part parses to "\r\n", not "", so TrimSpace is needed).
+
+        2. 0751191 test(daemon): hostile-case table test for the nonce fence,
+           fixture-presence guards. Covers criterion 4 in full:
+           TestStagePayloadText_HostileBodies tests all seven required cases
+           (forged end-fence with stale nonce + forged begin-fence; forged
+           "(none)" marker; multi-line body containing the literal label
+           "pipeline output: (none)"; exactly 500 runes; 501 runes; NULs inside
+           the first 500 runes; invalid UTF-8) plus the production path
+           (Executor.Run then stagePayloadText, asserting exactly one
+           truncation statement in the header and no marker in the value).
+           Each test derives its expected fence from wantFence/testFenceNonce.
+           Also covers criterion 6's fixture-presence guards in
+           TestClaudeRunner_ContractCarriesNoPayload (require.GreaterOrEqual
+           before require.Less) and both required renames
+           (TestBuildSystemPromptForTools_EmptyPayloadRendersNoneMarkers,
+           TestClaudeRunner_PayloadReachesSystemPrompt). harness_test.go's body
+           assertion needed no update -- it matches on the fixture string, not
+           the old unfenced label.
+
+        3. 3ffbed7 docs(daemon): state explicitly that fenceField's rune count
+           covers only the fenced content -- the one piece of criterion 1 that
+           was functionally correct already but needed the comment to say so
+           plainly.
+
+        Also added TestExecutor_Run_SanitizesAndCapsBody,
+        TestStagePayloadText_BodyTruncatedStateFromPayload, and
+        TestStagePayloadText_NonceStampsEveryFence to directly cover the new
+        rules at the unit level, and TestOnNewMail_EmptyBodyLogsWarn /
+        TestOnNewMail_NonEmptyBodyDoesNotLogWarn for the handler.go logging
+        (criterion 5's test half).
+
+        Three commits, each make check green (worktree G204 exception only):
+        10c3d6d, 0751191, 3ffbed7.
+    - mission: m-2026-10-26-014
+      round: 2
+      created_at: "2026-10-26T18:16:33Z"
+      author: bwk
+      verdict: fail
+      confidence: 1
+      files_changed: []
+      evidence:
+        - name: Runner.Run arity change (string, error) -> (string, bool, error) requires updating mockClaudeRunner's implementation and three call sites in internal/daemon/pipeline_edge_test.go, which is outside this mission's write set
+          status: fail
+      open_questions:
+        - The mission's write_set did not include internal/daemon/pipeline_edge_test.go. mockClaudeRunner (which implements Runner) and three runner.Run(...) call sites live there and must change to match the new interface arity. Per the contract, a write-set gap is not something I can resolve by editing outside it -- reporting and stopping rather than editing.
+      prose: |
+        All in-write-set work for the structural fix is complete and left
+        uncommitted in the worktree, as instructed, for the successor mission:
+
+        - internal/daemon/runner.go: Runner interface changed to
+          Run(ctx, e, p, idx, cmd, call, pipe string, pipeTruncated bool)
+          (output string, truncated bool, err error). ClaudeRunner.Run,
+          CLIRunner.Run, runOutput, and runCompound all updated; runOutput and
+          runCompound no longer take *Pipeline (nothing left to write to it).
+        - internal/daemon/pipeline.go: Pipeline.PipeTruncated field deleted.
+          Executor.Run carries pipe and pipeTruncated as a local pair,
+          reassigned together only in the process-mode branch. fireElse passes
+          false for its fixed else-pipe string. The auto-reply passes the
+          carried final truncation state.
+        - internal/daemon/pipeline_test.go: mockClaudeRunner updated to the new
+          interface (with a truncated map and per-call PipeTruncated
+          recording). Three new tests added, each driving the real
+          Executor.Run stage loop with a genuine truncating CLIRunner+dd stage:
+          TestExecutor_TruncatedPipeReachesNextStage (promoted overlay 1),
+          TestExecutor_FireElseDoesNotInheritStaleTruncation (promoted overlay
+          2), TestExecutor_PassthroughStageDoesNotChangeTruncationState (the
+          third required case).
+        - internal/daemon/runner_test.go: all ~29 runner.Run/runOutput call
+          sites updated to the new arity; TestCLIRunner_OutputCap and
+          TestCLIRunner_CompoundOutputCap adapted to assert the new return
+          value instead of a Pipeline field.
+        - internal/daemon/templates.go: StagePayload's doc comment updated to
+          stop citing the deleted Pipeline.PipeTruncated field.
+
+        go vet ./... confirms the ONLY remaining compile errors in the whole
+        module are the three runner.Run(...) call sites in
+        internal/daemon/pipeline_edge_test.go (lines 297, 331, 643) -- outside
+        this mission's write set, which also omitted that file's
+        mockClaudeRunner-adjacent dependency on the Runner interface shape.
+        Reported twice before this result; the leader confirmed the write-set
+        gap and is opening a successor mission with pipeline_edge_test.go and
+        persist_test.go added to the write set. No commit was made this round;
+        all edits remain uncommitted in the worktree for the successor to pick
+        up and finish.

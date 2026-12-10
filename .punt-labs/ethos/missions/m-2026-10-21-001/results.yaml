@@ -1,0 +1,197 @@
+results:
+    - mission: m-2026-10-21-001
+      round: 1
+      created_at: "2026-10-21T07:22:02Z"
+      author: adb
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: .claude/hooks/no-push-to-main.sh
+          added: 129
+          removed: 9
+        - path: .claude/hooks/no-push-to-main_test.sh
+          added: 177
+          removed: 0
+        - path: Makefile
+          added: 5
+          removed: 2
+        - path: CHANGELOG.md
+          added: 21
+          removed: 0
+      evidence:
+        - name: 'no-push-to-main_test.sh: 20 cases (10 scenarios x jq/no-jq), 0 failures'
+          status: pass
+        - name: 'fidelity check: same 20-case suite run against the pre-fix hook (reverted in place, then restored) fails 10/20, covering both original defects'
+          status: pass
+        - name: 'shellcheck on both hook scripts: zero findings'
+          status: pass
+        - name: 'make check (full gate, 4 separate runs across the 4 commits): zero issues, zero vulnerabilities, 0 markdownlint issues, all Go tests pass with -race'
+          status: pass
+        - name: 'manual worktree reproduction: temp repo + worktree under TMPDIR, main checkout on main, feature branch pushed from its own worktree -- allowed; push while cwd on main -- denied; push targeting main/master from a feature worktree, bare and full-ref forms -- denied'
+          status: pass
+        - name: 'manual quoting/heredoc reproduction: push phrase inside single- and double-quoted arguments of grep/echo, and inside a heredoc body (including one literally containing ''git push origin main'' as prose) -- all allowed; a quoted occurrence of the full phrase alongside a genuine push to a feature branch does not false-deny'
+          status: pass
+        - name: 'no-jq path exercised explicitly: a minimal PATH built from absolute coreutils symlinks with jq absent, same case matrix, same results via the sed-based command/cwd extraction fallback'
+          status: pass
+      prose: |
+        Fixed both defects in .claude/hooks/no-push-to-main.sh:
+
+        1. Branch resolution now reads the hook input's own `cwd` (jq -r
+           '.cwd', or a sed scan in the no-jq fallback) instead of
+           CLAUDE_PROJECT_DIR, falling back to CLAUDE_PROJECT_DIR only when
+           cwd is absent or empty. A feature branch pushed from its own
+           worktree, while the main checkout sits on main, is now allowed;
+           pushing while cwd itself is on main is still denied.
+
+        2. Before the command-position regex runs, command text is piped
+           through a small awk program (embedded via a quote-delimited
+           heredoc written to a temp file, since the program's own literal
+           quote characters would otherwise collide with hooks.json's
+           single-quoted invocation of this whole script) that blanks the
+           interior of any single- or double-quoted substring, and any
+           heredoc body, but only when that interior itself contains the
+           literal push phrase. This leaves real command structure (a
+           genuine separator right after a closing quote, a push
+           invocation's own destination ref even when quoted, e.g. `git push
+           origin "main"`) fully intact for both the command-position check
+           and the downstream destination-ref check, while a grep pattern,
+           an echo argument, or heredoc prose containing the phrase is
+           inert.
+
+        Added .claude/hooks/no-push-to-main_test.sh: a from-scratch
+        behavioral test (no hook under .claude/hooks/ had one before --
+        only shellcheck). Builds a disposable repo + worktree under
+        mktemp -d (TMPDIR-rooted, never touches this checkout), feeds
+        crafted PreToolUse JSON into the hook on stdin, and asserts on
+        permissionDecision. Runs every case twice -- once on the real PATH,
+        once with jq hidden behind an allowlist of absolute coreutils
+        symlinks -- so the sed fallback gets the same coverage as the jq
+        path. Confirmed via fidelity check: temporarily swapping in the
+        pre-fix hook makes 10 of the 20 cases fail (both defect classes
+        represented), restoring the fix makes all 20 pass again with a
+        clean `git diff`.
+
+        Wired the test into `make check` by adding a
+        test-no-push-to-main-hook target following the existing
+        test-shell-discovery pattern exactly, and making lint-shell depend
+        on it -- no separate CI step, no new entry point.
+
+        Four commits, one per logical step, each run through the full
+        `make check` before committing (hook fix, test script, Makefile
+        wiring, CHANGELOG entry). Encountered and resolved an unrelated
+        blocker along the way: ethos audit seal failed on five corrupt
+        JSONL chunks left over in a stale 2026-08-29 session directory
+        (pre-dating this mission). Used `ethos audit quarantine` per
+        docs/README.md's documented recovery path for each -- all five
+        fully recovered through their last good timestamp, quarantine
+        artifacts gitignored under .punt-labs/ethos/sessions/ -- rather
+        than reaching for --no-verify.
+
+        Did not push the branch per the contract; the leader owns PR
+        creation and the rest of Phase 6.
+    - mission: m-2026-10-21-001
+      round: 2
+      created_at: "2026-10-21T08:31:34Z"
+      author: adb
+      verdict: pass
+      confidence: 0.95
+      files_changed:
+        - path: .claude/hooks/no-push-to-main.sh
+          added: 106
+          removed: 59
+        - path: .claude/hooks/no-push-to-main_test.sh
+          added: 96
+          removed: 1
+        - path: CHANGELOG.md
+          added: 45
+          removed: 0
+      evidence:
+        - name: 'F1 probe (reviewer-supplied): git "push" origin main from a feature branch -- round-1 hook allows (exit 0, no deny payload), round-2 hook denies'
+          status: pass
+        - name: 'F2 probe A (reviewer-supplied): TMPDIR=/nonexistent + git push origin main -- round-1 hook allows (mktemp fails, awk reads nothing, empty CLASSIFY_TEXT), round-2 hook denies (process substitution has no TMPDIR dependency)'
+          status: pass
+        - name: 'F2 probe B (reviewer-supplied): awk absent from PATH + git push origin main -- round-1 hook allows, round-2 hook denies via the raw-COMMAND fallback'
+          status: pass
+        - name: 'F3 pinned-allow (reviewer-supplied): git push "origin" feat/example stays allowed on both round-1 and round-2 hooks -- confirms the fix does not over-deny ordinary quoting'
+          status: pass
+        - name: 'no-push-to-main_test.sh: 30 cases (14 scenarios x jq/no-jq, plus 2 standalone fail-safe probes), 0 failures'
+          status: pass
+        - name: 'fidelity check: all three F1/F2-A/F2-B bypasses reproduced against the round-1 committed hook (temporarily swapped in, then restored) -- each allows when it must deny; the round-2 fix denies all three'
+          status: pass
+        - name: 'shellcheck on both hook scripts: zero findings'
+          status: pass
+        - name: 'make check (full gate, 2 separate runs across the 2 commits): zero issues, zero vulnerabilities, 0 markdownlint issues, all Go tests pass with -race'
+          status: pass
+        - name: 'F4 (tracked program file vs mktemp+trap, reviewer-recommended LOW item): addressed at the root via process substitution instead -- removes mktemp, trap, and any TMPDIR dependency from the hook entirely, a stronger fix than the recommended alternative'
+          status: pass
+        - name: 'incidental gap found and fixed during F1/F2 work: the no-jq command/cwd extraction path never reversed JSON string escaping (a double-quoted subcommand or a heredoc''s \n arrived as literal backslash sequences, not real shell text), silently defeating no-jq coverage on several existing test cases without failing them; added a sed-only unescape_json so the jq and no-jq paths now agree on what COMMAND/CWD actually are'
+          status: pass
+      prose: |
+        Closed both HIGH findings from the round-1 reflection, plus the
+        MEDIUM test-coverage gap (F3) and the LOW temp-file recommendation
+        (F4), which turned out to be the root cause of F2's TMPDIR half.
+
+        F1 (quoted-subcommand bypass): round-1's strip_quotes blanked any
+        quoted interior containing the literal word "push", including a
+        quoted *subcommand* of a real invocation -- `git "push" origin main`
+        lost its own "push" token before the command-position regex ever ran.
+        Fixed the stripper's rule: a quoted interior with no internal
+        whitespace is a single shell token (subcommand, destination ref,
+        remote name) and quoting changes nothing about what word it is, so
+        it is unquoted rather than blanked; only a multi-word quoted interior
+        that itself contains the phrase is still blanked. Extended the
+        command-position regex to recognize `git`/`push` each optionally
+        wrapped in one matching quote character, so the invocation is
+        classified correctly whether or not the stripper already unquoted it.
+        This also closed a pre-existing gap the reflection didn't name: a
+        quoted destination ref (`git push origin "main"`) is now unquoted to
+        `main` before the downstream ref-destination check, so that check no
+        longer misses a quoted main/master target either.
+
+        F2 (fail-open on stripper failure): round-1's awk program was loaded
+        via `mktemp` + a temp file, making the whole classification gate
+        depend on a writable TMPDIR; any stripper failure (bad TMPDIR, awk
+        missing from PATH) silently produced empty CLASSIFY_TEXT, read as
+        "nothing to see here." Fixed at the root per F4's recommendation,
+        taken further than suggested: the awk program is now fed through
+        process substitution instead of any file at all, which removes the
+        TMPDIR dependency entirely rather than just relocating it to a
+        tracked file. A second, independent layer was added on top: any
+        remaining stripper failure (nonzero exit, or empty output from a
+        non-empty COMMAND) now falls back to classifying the raw, unstripped
+        COMMAND -- matching the "a missing dependency never degrades to a
+        silent no-op" principle the header already states for jq. The
+        stripper is classification help, never a security boundary standing
+        alone; its absence can now only ever broaden what the gate looks at.
+
+        F3 (test coverage): added the four reproduction cases from the
+        reflection (quoted-subcommand deny in both quote styles, the same
+        case to a feature branch as a pinned allow, and the quoted-remote-name
+        regression guard) to the existing per-PATH suite, plus two standalone
+        fail-safe probes (awk entirely absent from PATH, TMPDIR unwritable)
+        that assert a real push to main is still denied. 30 cases total, 0
+        failures. Fidelity-checked by temporarily swapping the round-1 hook
+        back in and running each new/standalone probe: all three bypasses
+        reproduce (allowed when they must be denied); restoring the round-2
+        hook denies all three, confirmed via `diff` against the committed
+        file before and after the swap.
+
+        Incidental fix: while tracing why one new test case passed under jq
+        but needed investigation under no-jq, found that the no-jq sed-based
+        COMMAND/CWD extraction never reversed JSON string escaping -- a
+        double-quoted subcommand's `\"` or a heredoc's `\n` arrived at the
+        classifier as literal two-character backslash sequences rather than
+        the real shell text jq would hand back. This silently defeated
+        no-jq coverage on existing round-1 test cases too (they still
+        happened to produce the right answer by accident, since the
+        misinterpreted text still didn't match in command position -- but for
+        the wrong reason). Added a sed-only unescape_json (no new tool
+        dependency; a shell-constructed placeholder byte for the
+        literal-backslash case rather than a GNU-sed-specific `\x01` hex
+        escape, so it stays portable) that decodes \", \\, \n, \t, \r, and \/
+        the same way jq already does, so both extraction paths now agree.
+
+        Two commits, both passing the full `make check` before landing: the
+        hook fix with its test coverage together (since the new tests are
+        inseparable from what they prove), and the CHANGELOG update. Did not
+        push the branch or touch PRs, per the contract.

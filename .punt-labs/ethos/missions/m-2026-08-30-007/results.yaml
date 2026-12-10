@@ -1,0 +1,175 @@
+results:
+    - mission: m-2026-08-30-007
+      round: 1
+      created_at: "2026-08-30T04:15:39Z"
+      author: bwk
+      verdict: escalate
+      confidence: 0.85
+      files_changed:
+        - path: internal/daemon/signature_test.go
+          added: 161
+          removed: 0
+        - path: internal/pgp/expiry_test.go
+          added: 11
+          removed: 0
+      evidence:
+        - name: go test -race -count=1 ./internal/daemon/... ./internal/pgp/... (before)
+          status: pass
+        - name: go test -race -count=1 ./internal/daemon/... ./internal/pgp/... (after)
+          status: pass
+        - name: go test -race -count=1 ./... (full repo, after)
+          status: pass
+        - name: go vet ./internal/daemon/... ./internal/pgp/...
+          status: pass
+        - name: gofmt -l internal/daemon/signature_test.go internal/pgp/expiry_test.go
+          status: pass
+        - name: make check (lint-strict / golangci-lint gosec) — pre-existing failure, unrelated to this diff
+          status: fail
+      open_questions:
+        - make check fails at lint-strict (golangci-lint gosec) on the unmodified base commit 1b2f960 (confirmed via git stash before writing any test), across files this mission never touches (cmd/beadle-email/mcpreg.go, cmd/beadle-email/admin_cmd.go, internal/pgp/{decrypt,probe,sign,verify}.go, internal/secret/keychain_linux.go, internal/testenv/gpg.go). .golangci.yml already carries an explicit G204 path exclusion for exactly these directories (internal/pgp|internal/secret|internal/testenv|internal/daemon|cmd/beadle-email), but golangci-lint v2.12.2 invoked via `go run` (the Makefile's own invocation) prints paths as '../../../internal/pgp/decrypt.go' instead of 'internal/pgp/decrypt.go', so the exclusion regex (anchored with ^) never matches and every excluded G204 finding still fires. The finding set is also nondeterministic across runs (6, then 5, then 6 issues, different file subsets each time) with zero code changes in between — reproduced 3x via `git stash` + rerun. This blocks `make check` for ANY commit on this branch, not just mine, and is outside my write-set (internal/daemon/, internal/pgp/) to fix — .golangci.yml lives at the repo root. I have not committed my test additions because I cannot satisfy 'make check passing before the commit' for reasons unrelated to the tests themselves. Recommend routing this to adb or rsc as its own fix, independent of this mission.
+      prose: |
+        Coverage audit of internal/daemon/signature.go and internal/pgp/expiry.go
+        (the gpg-signature-verification feature). This was a genuine audit, not a
+        rewrite: I read every existing test, ran
+        `go test -race -count=1 -coverprofile=... ./internal/daemon/... ./internal/pgp/...`
+        and `go tool cover -func`, then inspected the raw coverage profile
+        (`go-cover` block-level output) to find exact uncovered branches rather
+        than guessing from the source.
+
+        BEFORE (relevant functions, go tool cover -func):
+          signature.go  Error                  0.0%
+          signature.go  CanonicalCommandBytes  83.3%
+          signature.go  VerifySignature        81.2%
+          signature.go  importOwnerKey         85.7%
+          signature.go  assertSingleOwnerKey   80.0%
+          signature.go  countOwnerKeyMatches   85.7%
+          signature.go  withCLocale            83.3%
+          signature.go  classifyStatusLines    94.4%
+          expiry.go     parseColonExpiry       90.0%
+
+        AFTER:
+          signature.go  Error                  100.0%
+          signature.go  CanonicalCommandBytes  100.0%
+          signature.go  VerifySignature        93.8%
+          signature.go  importOwnerKey         92.9%
+          signature.go  assertSingleOwnerKey   90.0%
+          signature.go  countOwnerKeyMatches   100.0%
+          signature.go  withCLocale            100.0%
+          signature.go  classifyStatusLines    100.0%
+          expiry.go     parseColonExpiry       90.0% (unchanged — see below)
+
+        Tests added (internal/daemon/signature_test.go unless noted):
+
+        1. TestSignatureError_Error — the Error() method's "command signature %s: %s"
+           format was never exercised anywhere; every existing test asserts on
+           .Reason via errors.As, never on the formatted message.
+        2. TestVerifySignature_MissingGPGBinary — the exported VerifySignature
+           entry point with gpg entirely absent from the system. This is distinct
+           from the existing TestVerifyDetachedSignature_ExecStartFailure, which
+           only covers the same failure at the narrower internal
+           verifyDetachedSignature helper; VerifySignature actually hits the
+           missing binary earlier, in importOwnerKey's export step, which wraps
+           the *exec.Error differently (a plain fmt.Errorf, not the special-cased
+           unwrap verifyDetachedSignature does). Confirms the public entry point
+           still classifies this as an operational failure, never a
+           *SignatureError — this directly answers the "what happens if gpg is
+           absent" question for the daemon package.
+        3. TestWithCLocale — the loop's "strip an existing LC_ALL" branch had zero
+           coverage; no prior test ever called withCLocale with an environment
+           that already carried LC_ALL.
+        4. TestClassifyStatusLines: new case "status prefix with no fields" — a
+           "[GNUPG:] " line with nothing (or only whitespace) after the prefix,
+           closing the len(fields) == 0 skip that every other status-line test
+           bypasses via the "no [GNUPG:] prefix at all" case instead.
+        5. TestCanonicalCommandBytes_MarshalError + TestVerifySignature_CanonicalizeError
+           — the yaml.Marshal error branch in both CanonicalCommandBytes and
+           VerifySignature. Important finding: yaml.v3's Marshal PANICS (does not
+           return an error) for a genuinely unmarshalable Go value like a chan —
+           verified empirically with a throwaway script before writing this test.
+           It DOES return a normal error when a value's own MarshalYAML() method
+           returns one, so I used that mechanism (an erroringMarshaler fixture) to
+           exercise the branch legitimately rather than relying on a panic that
+           isn't representative of how this branch is actually reachable. Note:
+           Command.OutputSchema in real production use is always the product of a
+           YAML decode (never a hand-constructed Go value), so it can never hold
+           something yaml.Marshal can't handle in practice — this is a defensive
+           branch, correctly defensive, not a live bug, and I did not change
+           signature.go to add a recover() (that would be scope creep on a
+           coverage-audit mission and risks masking real encoding bugs).
+        6. TestAssertSingleOwnerKey_EmailQueryFindsZeroExactMatches — closes the
+           switch's n==0-after-a-successful-Run() arm, which is otherwise
+           unreachable via real gpg: I verified empirically that gpg's
+           --list-keys --with-colons exits non-zero (status 2) whenever a
+           fingerprint or email query matches nothing at all, so the "successful
+           Run(), zero pub records" path can never happen through a query that
+           finds nothing. It CAN happen, though, when the query is a non-
+           fingerprint identifier (an email) that finds real keys whose fpr
+           fields simply never equal the email string — which is exactly the
+           failure mode VerifySignature's upstream full-fingerprint format check
+           (fingerprintPattern) exists to prevent from ever reaching this code at
+           all (see the design doc's "Key identifier format" section). I
+           generated two real keys sharing one email and queried by that email;
+           gpg finds and lists both (exit 0), but countOwnerKeyMatches finds zero
+           exact fpr matches, so assertSingleOwnerKey fails closed with "not
+           found" rather than picking one of the two ambiguous matches silently.
+           This is a genuine, valuable defense-in-depth test, not a manufactured
+           one.
+        7. New TestVerifySignature table case, "owner key absent from ambient
+           keyring entirely" — distinct from the existing "wrong key" case (where
+           the owner's key DOES exist but the signature was made by someone
+           else). I verified empirically that `gpg --export` of an absent key
+           exits 0 with empty output, so importOwnerKey's "skip import when
+           nothing was exported" branch (previously untested at the
+           VerifySignature level — TestAssertSingleOwnerKey_AmbiguityIsSignatureError
+           only exercises assertSingleOwnerKey directly, bypassing the export
+           step) is now covered by this real, common operational scenario: a
+           well-formed but wrong/typo'd fingerprint in config.
+        8. TestCountOwnerKeyMatches: two new table cases — "pub is the last line,
+           no paired fpr line follows" and "line after pub is not an fpr record"
+           — closing both remaining branches of the pub/fpr pairing guard.
+           countOwnerKeyMatches is now at 100%.
+        9. internal/pgp/expiry_test.go: TestCheckKeyExpiry_MissingGPGBinary —
+           the missing-dependency case for the pgp package's own CheckKeyExpiry,
+           symmetric with #2 above. Needs no gpg installation at all (uses a
+           deliberately nonexistent binary name), so it runs unconditionally.
+
+        Item 3 from the brief (command.go / command_test.go regression check):
+        confirmed via `git diff main -- internal/daemon/command.go
+        internal/daemon/command_test.go` that this PR's only change to those two
+        files is the removal of the VerifySignature stub and its
+        TestVerifySignature_Stub test — nothing else. loadCommand and
+        validateCommand's remaining sub-100% branches (runner/mode validation,
+        arg-type validation, os.ReadFile failure) are pre-existing gaps unrelated
+        to the Signature field, present before this branch existed. Not touched;
+        out of this mission's scope.
+
+        Genuine gaps I found but did NOT close, with reasons:
+
+        - newIsolatedKeyring (66.7%), verifyDetachedSignature's os.WriteFile calls
+          (86.7%), and importOwnerKey/export.Run+import.Run's exec failures
+          (92.9%) are all OS-syscall-failure branches (MkdirTemp, Mkdir,
+          WriteFile, or a gpg subprocess that starts but the OS call around it
+          fails) with no dependency-injection seam in the current code, and no
+          reliable, non-flaky way to force them from a test without chmod/disk-
+          exhaustion tricks this codebase doesn't otherwise use. Consistent with
+          how the rest of the file already leaves comparable OS-failure paths
+          uncovered.
+        - assertSingleOwnerKey's n>1 branch (case n > 1) is, per the design doc's
+          own admission ("a full-fingerprint collision cannot occur with real gpg
+          output"), not reachable through real gpg exec at all — I could not
+          construct two real keys sharing one exact 40-hex fingerprint (they're
+          cryptographically unique) or make gpg's own list-keys duplicate a pub
+          record for one fingerprint. countOwnerKeyMatches' own n>1 logic IS
+          already unit-tested directly (the pre-existing "two matches
+          (fabricated)" case) — only assertSingleOwnerKey's wrapping of that
+          result into an error is untested at this one arm, and closing it would
+          require either mocking exec.Command or fabricating gpg's raw text
+          output for a scenario gpg itself can never actually produce, which
+          reads as manufactured busywork per the brief's own instruction not to
+          do that.
+        - expiry.go's parseColonExpiry len(fields) == 0 branch (line 70) is
+          unreachable full stop: strings.Split(line, ":") never returns a
+          zero-length slice for any string input, including "" (which yields
+          [""], length 1). This appears to be defensive dead code, not a test
+          gap — I did not add a test that fabricates an impossible slice length
+          just to toggle a coverage number.
