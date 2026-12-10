@@ -10,8 +10,9 @@
 .env*.local
 !.env.example
 .envrc.local
+.direnv
+.biff.local
 .claude/settings.local.json
-CLAUDE.local.md
 .claude/settings.local.*
 .claude/mcp.local.json
 .mcp.local.json
@@ -25,6 +26,20 @@ CLAUDE.local.md
 .punt-labs/**/local/**
 .punt-labs/**/*.local.*
 .punt-labs/quarry/captures/
+# Ethos mission lock files are per-run runtime churn, never committed.
+# missions/ is NOT blanket-ignored here -- vox's own .gitignore tracks
+# durable mission records (contract.yaml, results.yaml, reflections.yaml,
+# log.jsonl) under .punt-labs/ethos/missions/ by design. The mission-wide
+# .create.lock is covered by the global **/.create.lock below;
+# missions/**/.lock catches a per-mission lock at any nesting depth.
+# ethos owns its sessions/ entry: its storage upgrade removes that line
+# from every repo, so the template does not carry it.
+#
+# The rollout script's dedup exempts .punt-labs/ethos/ specifically
+# (ethos policy is per-repo, not universal -- see
+# gitignore-canonical-rollout.sh) so a repo's own .punt-labs/ethos/* rule
+# survives rollout untouched.
+.punt-labs/ethos/missions/**/.lock
 .punt-labs/vox/ephemeral/
 .punt-labs/vox/vox.local.md
 .punt-labs/lux.md
@@ -50,13 +65,13 @@ CLAUDE.local.md
 .CLAUDE.md.punt-import.lock
 **/.create.lock
 
-# --- Beads (retired tracker) ---
-.beads/
-
 # --- Scratch / temp ---
+# .tmp/ is the repo-local TMPDIR (set via .envrc). We keep the directory but
+# ignore its contents. Do NOT add a bare `*.tmp` pattern here — it would match
+# the `.tmp` directory itself, preventing git from descending, and then the
+# `!.tmp/.gitkeep` negation could not re-include the tracked marker.
 .tmp/*
 !.tmp/.gitkeep
-*.tmp
 CLAUDE.md.tmp
 
 # --- Worktrees ---
@@ -153,17 +168,12 @@ timeline.xctimeline
 *.toc
 
 # === Repo-specific ===
+# Kept from this repo's earlier canonical block (not in the template).
+CLAUDE.local.md
+*.tmp
+
 # LaTeX build artifacts
-*.aux
-*.bbl
-*.bcf
-*.blg
-*.log
-*.out
-*.run.xml
 *.pdf
-*.toc
-*.synctex.gz
 
 # TTS ephemeral audio
 .tts/
@@ -179,8 +189,6 @@ timeline.xctimeline
 # `make build-daemon`.
 /beadle-email
 /beadle-daemon
-dist/
-coverage.out
 
 # MCP (project-local, not part of plugin distribution)
 .mcp.json
@@ -199,7 +207,6 @@ docs/*.toc
 # pattern is broad because the lock's name is the host file's, and tools
 # differ on the suffix — .CLAUDE.md.lock and .CLAUDE.md.punt-import.lock
 # both appear.
-.*.lock
 
 # Beadle-efv v0.16.3 payload trim: internal materials that used to be tracked
 # and therefore were believed to ship to every marketplace-plugin user's
