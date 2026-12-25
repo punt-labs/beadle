@@ -146,9 +146,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   1.83.1 → 1.83.2 (GHSA-2v4p-qf9q-27wj) and the `go.opentelemetry.io/otel`
   modules 1.45.0 → 1.47.0 (GHSA-q7gw-24fr-5p69).
 
-- Go toolchain pinned to go1.26.11 for GO-2026-6859 (HTTP/1 server crash
-  from a `MaxBytesReader` header race in `net/http`). `make vulncheck`
-  reported the vulnerability on go1.26.10 and failed every PR's test job.
+- Go toolchain pinned to go1.26.12, which fixes five standard library
+  vulnerabilities in `net/http` and `mime/multipart` that beadle's code
+  reaches: GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and
+  GO-2026-7052. It also carries the go1.26.11 fix for GO-2026-6859 (HTTP/1
+  server crash from a `MaxBytesReader` header race). `golang.org/x/net` moves
+  0.60.0 → 0.64.0 for its copies of GO-2026-7051 and GO-2026-7052.
   The pin lives in two places that must agree: the `go.mod` `toolchain`
   line, which CI reads through `go-version-file`, and the Makefile's
   `GOTOOLCHAIN` export, which every `make` target forces for its `go`
