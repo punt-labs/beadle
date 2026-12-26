@@ -87,7 +87,7 @@ func DefaultMCPRegistry() map[string]MCPServerConfig {
 	return map[string]MCPServerConfig{
 		"ethos":        {Command: "ethos", Args: []string{"serve"}},
 		"beadle-email": {Command: "beadle-email", Args: []string{"serve"}},
-		"biff":         {Command: "biff", Args: []string{"mcp"}},
+		"biff":         {Command: "mcp-proxy", Args: []string{"--config", "biff", "--profile-version", "1"}},
 		"context7": {
 			Type: "http",
 			URL:  "https://mcp.context7.com/mcp",

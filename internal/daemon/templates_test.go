@@ -240,9 +240,8 @@ func TestDefaultMCPRegistry(t *testing.T) {
 // to a generic "install it" message. All three of today's stdio entries
 // are provisioned by `make test`: ethos via the tools-ethos target,
 // beadle-email via the tools-beadle-email target (a self-build of
-// ./cmd/beadle-email), and biff via the tools-biff target; CI adds
-// GOPATH/bin (where `go install` places ethos and biff) and the build
-// output directory to PATH after installing them.
+// ./cmd/beadle-email), and mcp-proxy via the tools-mcp-proxy target. All
+// three land in the checkout's .tmp/bin, which CI adds to PATH.
 func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 	reg := DefaultMCPRegistry()
 	exercised := 0
@@ -257,7 +256,14 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 			require.True(t, known, "command %q for registry entry %q has no provisioning story in mcpCommandInstallRemedy -- add a tools-%s Makefile target, wire it into CI, and add a case here naming the remedy",
 				cfg.Command, name, cfg.Command)
 
-			for _, a := range cfg.Args {
+			// mcp-proxy takes a profile, not a subcommand. Pin its exact
+			// arguments; --help below still rejects a flag it does not know.
+			path := cfg.Args
+			if cfg.Command == "mcp-proxy" {
+				require.Equal(t, []string{"--config", "biff", "--profile-version", "1"}, cfg.Args)
+				path = nil
+			}
+			for _, a := range path {
 				require.True(t, a != "" && a == strings.TrimSpace(a) && !strings.HasPrefix(a, "-"),
 					"registry entry %q: Args %v contains %q -- Args is the subcommand path only, no flags and no empty or whitespace-only elements (a flag value is indistinguishable by shape from a path element, so no positional rule can single one out correctly)",
 					name, cfg.Args, a)
@@ -270,10 +276,8 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 			}
 
 			args := append(append([]string{}, cfg.Args...), "--help")
-			// 30s, not less: `biff mcp --help` is a Python cold start that takes
-			// ~4s on an idle machine and exceeds 5s while the other packages'
-			// tests run in parallel. The deadline only has to tell "prints usage
-			// and exits" from "started a server that never exits".
+			// The deadline only has to tell "prints usage and exits" from
+			// "started a server that never exits", on a loaded machine.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
@@ -292,7 +296,7 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 				t.Fatalf("registry entry %q: running %s %s: %v\n%s",
 					name, cfg.Command, strings.Join(args, " "), err, out)
 			}
-			cmdPath := mcpCommandPath(cfg.Command, cfg.Args)
+			cmdPath := mcpCommandPath(cfg.Command, path)
 			window := usageLine(string(out))
 			if window == "" {
 				t.Fatalf("registry entry %q: %s %s exited 0 but printed no line starting with the literal \"Usage:\" -- a server that swallows --help and starts also exits 0 on stdin EOF, and a framework that prints a differently-cased or differently-worded usage header (urfave/cli's \"USAGE:\", argparse's \"usage:\", the standard library flag package's \"Usage of\") does not satisfy this:\n%s",
@@ -459,8 +463,8 @@ func mcpCommandInstallRemedy(cmd string) (remedy string, known bool) {
 		return "install it via `make tools-ethos`", true
 	case "beadle-email":
 		return "install it via `make tools-beadle-email` (a self-build of ./cmd/beadle-email)", true
-	case "biff":
-		return "install it via `make tools-biff`", true
+	case "mcp-proxy":
+		return "install it via `make tools-mcp-proxy`", true
 	default:
 		return "", false
 	}
