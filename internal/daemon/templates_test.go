@@ -46,7 +46,7 @@ func TestBuildMCPConfig_MissingProxyProfile(t *testing.T) {
 	var log bytes.Buffer
 	tmpl := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
 
-	path, err := tmpl.BuildMCPConfig([]string{"biff"}, DefaultMCPRegistry())
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"biff"}, DefaultMCPRegistry())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `mcp server "biff"`)
 	assert.Contains(t, err.Error(), "profile is required")
@@ -57,6 +57,23 @@ func TestBuildMCPConfig_MissingProxyProfile(t *testing.T) {
 	entries, readErr := os.ReadDir(tmpl.TmpDir)
 	require.NoError(t, readErr)
 	assert.Empty(t, entries, "BuildMCPConfig must not write a config file when the profile check fails")
+}
+
+// TestBuildMCPConfig_CancelStopsProfileCheck proves canceling the pipeline
+// interrupts a stalled profile check, so stopping the daemon does not wait
+// for proxyCheckTimeout.
+func TestBuildMCPConfig_CancelStopsProfileCheck(t *testing.T) {
+	binDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "mcp-proxy"), []byte("#!/bin/sh\nexec /bin/sleep 5\n"), 0o755))
+	t.Setenv("PATH", binDir)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	tmpl := &MissionTemplate{TmpDir: t.TempDir()}
+	_, err := tmpl.BuildMCPConfig(ctx, []string{"biff"}, DefaultMCPRegistry())
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 3*time.Second)
 }
 
 func TestBuildMCPConfig(t *testing.T) {
@@ -106,7 +123,7 @@ func TestBuildMCPConfig(t *testing.T) {
 			tmpDir := t.TempDir()
 			tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-			path, err := tmpl.BuildMCPConfig(tt.servers, registry)
+			path, err := tmpl.BuildMCPConfig(t.Context(), tt.servers, registry)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)
@@ -140,7 +157,7 @@ func TestBuildMCPConfigContent(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	path, err := tmpl.BuildMCPConfig([]string{"ethos", "beadle-email"}, registry)
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"ethos", "beadle-email"}, registry)
 	require.NoError(t, err)
 	defer os.Remove(path)
 
@@ -689,7 +706,7 @@ func TestBuildMCPConfig_UnknownShapeRefused(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	_, err := tmpl.BuildMCPConfig([]string{"broken"}, registry)
+	_, err := tmpl.BuildMCPConfig(t.Context(), []string{"broken"}, registry)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `mcp server "broken"`)
 }
@@ -725,7 +742,7 @@ func TestBuildMCPConfig_StdioEmission(t *testing.T) {
 			resolved, err := exec.LookPath(cfg.Command)
 			require.NoError(t, err, "test process PATH must carry %q for this assertion to mean anything", cfg.Command)
 
-			path, err := tmpl.BuildMCPConfig([]string{name}, registry)
+			path, err := tmpl.BuildMCPConfig(t.Context(), []string{name}, registry)
 			require.NoError(t, err)
 			defer os.Remove(path)
 
@@ -773,7 +790,7 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 		t.Setenv("PATH", binDir)
 
 		tmpl := &MissionTemplate{TmpDir: t.TempDir()}
-		path, err := tmpl.BuildMCPConfig([]string{"fake"}, registry)
+		path, err := tmpl.BuildMCPConfig(t.Context(), []string{"fake"}, registry)
 		require.NoError(t, err)
 		defer os.Remove(path)
 
@@ -795,7 +812,7 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 
 		var log bytes.Buffer
 		dest := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
-		path, err := dest.BuildMCPConfig([]string{"fake"}, registry)
+		path, err := dest.BuildMCPConfig(t.Context(), []string{"fake"}, registry)
 		require.Error(t, err)
 		assert.Contains(t, log.String(), "not found on the daemon's PATH", "the daemon log must name the cause")
 		assert.Contains(t, err.Error(), `"fake"`)
@@ -827,7 +844,7 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 			"fake": {Command: "./fake"},
 		}
 		dest := &MissionTemplate{TmpDir: t.TempDir()}
-		path, err := dest.BuildMCPConfig([]string{"fake"}, relRegistry)
+		path, err := dest.BuildMCPConfig(t.Context(), []string{"fake"}, relRegistry)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `"fake"`)
 		assert.Contains(t, err.Error(), "./fake")
@@ -862,7 +879,7 @@ func TestBuildMCPConfig_SelectedBuiltBeforeAnyWrite(t *testing.T) {
 	}
 
 	dest := &MissionTemplate{TmpDir: t.TempDir()}
-	path, err := dest.BuildMCPConfig([]string{"resolvable", "absent"}, registry)
+	path, err := dest.BuildMCPConfig(t.Context(), []string{"resolvable", "absent"}, registry)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"absent"`)
 	assert.Empty(t, path)
@@ -880,7 +897,7 @@ func TestBuildMCPConfig_HTTPServerEmission(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	path, err := tmpl.BuildMCPConfig([]string{"context7"}, registry)
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"context7"}, registry)
 	require.NoError(t, err)
 	defer os.Remove(path)
 

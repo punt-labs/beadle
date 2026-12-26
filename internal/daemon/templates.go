@@ -121,8 +121,8 @@ const proxyCheckTimeout = 10 * time.Second
 // installed and valid. Without this check mcp-proxy exits inside the worker,
 // which then runs without the server and reports nothing. The check does not
 // connect, so it does not detect a stopped daemon behind the proxy.
-func checkProxyProfile(proxy string, args []string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), proxyCheckTimeout)
+func checkProxyProfile(ctx context.Context, proxy string, args []string) error {
+	ctx, cancel := context.WithTimeout(ctx, proxyCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, proxy, append(slices.Clone(args), "--check-config")...)
 	cmd.WaitDelay = time.Second
@@ -149,7 +149,7 @@ func checkProxyProfile(proxy string, args []string) error {
 // itself is never mutated -- selected is a fresh map
 // whose stdio entries carry the resolved path, built before any write.
 // The caller must os.Remove the file after use.
-func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]MCPServerConfig) (string, error) {
+func (t *MissionTemplate) BuildMCPConfig(ctx context.Context, servers []string, registry map[string]MCPServerConfig) (string, error) {
 	if err := os.MkdirAll(t.TmpDir, 0o700); err != nil {
 		return "", fmt.Errorf("create tmp dir %s: %w", t.TmpDir, err)
 	}
@@ -192,7 +192,7 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 			t.logger().Info("resolved mcp server command",
 				"server", logging.Escape(name), "command", logging.Escape(cfg.Command), "resolved", logging.Escape(resolved))
 			if cfg.Command == "mcp-proxy" {
-				if err := checkProxyProfile(resolved, cfg.Args); err != nil {
+				if err := checkProxyProfile(ctx, resolved, cfg.Args); err != nil {
 					err = fmt.Errorf("mcp server %q: %w", name, err)
 					t.logger().Error("mcp server unavailable", "error", logging.Escape(err.Error()))
 					return "", err
