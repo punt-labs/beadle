@@ -329,7 +329,7 @@ seconds; a remote review cycle costs minutes to hours. The review sequence —
 agent selection, round limits, the dismissal standard, and what "installed"
 means — is owned by
 [punt-kit/standards/pr-review.md](https://github.com/punt-labs/punt-kit/blob/main/standards/pr-review.md). For
-beadle: `code-reviewer`, `silent-failure-hunter`, and `qodo review` run on the
+beadle: `code-reviewer`, `silent-failure-hunter`, and Qodo's `start-pre-pr-review` (Qodo MCP) run on the
 unit's first full diff and on every fix diff of 20 lines or more;
 `invariant-completeness-reviewer` joins any claimed invariant or
 closed-set classification; and `djb` joins any diff that touches credentials,
