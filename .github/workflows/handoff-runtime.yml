@@ -55,9 +55,6 @@ jobs:
         with:
           node-version: "24.22.3"
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.13.9"
       - name: Package runtime
         run: |
           archive=$(make --silent handoff-runtime-bundle)
@@ -81,9 +78,9 @@ jobs:
             ETHOS_HANDOFF_RUNTIME="$runtime" GIT_CONFIG_GLOBAL=/dev/null \
             CGO_ENABLED=1 GOENV=off GOPROXY=off GOTOOLCHAIN=local GOTELEMETRY=off \
             GOCACHE="$scratch/go-build" GOMODCACHE="$scratch/modules" GOPATH="$scratch/gopath" \
-            PYTHONDONTWRITEBYTECODE=1 npm_config_cache="$scratch/npm" \
+            npm_config_cache="$scratch/npm" \
             npm_config_offline=true npm_config_update_notifier=false \
-            bash -e -c 'go list -deps -test ./... >/dev/null; make handoff-runtime-verify docs tools-ethos; biff --help >/dev/null'
+            bash -e -c 'go list -deps -test ./... >/dev/null; make handoff-runtime-verify docs tools-ethos tools-mcp-proxy; .tmp/bin/mcp-proxy --help >/dev/null'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: handoff-runtime

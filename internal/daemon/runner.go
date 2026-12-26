@@ -91,7 +91,7 @@ func (r *ClaudeRunner) Run(ctx context.Context, e *Executor, p *Pipeline, idx in
 	if servers == nil {
 		servers = []string{"ethos", "beadle-email"}
 	}
-	mcpPath, err := r.Templates.BuildMCPConfig(servers, r.Registry)
+	mcpPath, err := r.Templates.BuildMCPConfig(ctx, servers, r.Registry)
 	if err != nil {
 		return "", false, fmt.Errorf("build mcp config: %w", err)
 	}

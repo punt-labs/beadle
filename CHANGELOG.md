@@ -24,8 +24,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   enable/disable command finish before running either command with the new
   binary: older versions do not use the checkout lock.
 
-- Beadle's test setup keeps the existing `biff` CLI on `PATH` instead of
-  replacing it with the fallback version.
+- `beadle-daemon` starts biff for its workers with
+  `mcp-proxy --config biff --profile-version 1`, as biff's own plugin does. A
+  daemon command that lists `biff` under `mcp_servers` needs mcp-proxy 0.7.0
+  or newer, the profile from `biff proxy-profile install`, and biff's daemon
+  running. If the profile is missing or invalid, the stage fails with an error
+  that names the fix.
 
 - MCP cancellation requests over stdio now reach queued `beadle-email` tool
   calls, so they start with a canceled context (mcp-go 1.5.0).

@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +18,66 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// isolateProxyProfile points HOME at a temporary directory holding a valid
+// biff profile for mcp-proxy, so no test depends on the host's own profile.
+// Nothing connects to the URL: --check-config only validates the file.
+func isolateProxyProfile(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".punt-labs", "mcp-proxy")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "biff.toml"), []byte(`[biff]
+version = 1
+discovery = "static"
+transport = "websocket"
+auth = "none"
+harness = "claude"
+hooks = "disabled"
+url = "ws://127.0.0.1:1/mcp"
+`), 0o600))
+	t.Setenv("HOME", home)
+}
+
+// TestBuildMCPConfig_MissingProxyProfile runs the real mcp-proxy without a
+// biff profile. The worker would start without biff and nothing would say
+// why, so the daemon must refuse the config and name the command that fixes it.
+func TestBuildMCPConfig_MissingProxyProfile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var log bytes.Buffer
+	tmpl := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
+
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"biff"}, DefaultMCPRegistry())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `mcp server "biff"`)
+	assert.Contains(t, err.Error(), "profile is required")
+	assert.Contains(t, err.Error(), "biff proxy-profile install")
+	assert.Contains(t, log.String(), "biff proxy-profile install", "the daemon log must name the fix")
+	assert.Empty(t, path)
+
+	entries, readErr := os.ReadDir(tmpl.TmpDir)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries, "BuildMCPConfig must not write a config file when the profile check fails")
+}
+
+// TestBuildMCPConfig_CancelStopsProfileCheck proves canceling the pipeline
+// interrupts a stalled profile check, so stopping the daemon does not wait
+// for proxyCheckTimeout.
+func TestBuildMCPConfig_CancelStopsProfileCheck(t *testing.T) {
+	binDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "mcp-proxy"), []byte("#!/bin/sh\nexec /bin/sleep 5\n"), 0o755))
+	t.Setenv("PATH", binDir)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	tmpl := &MissionTemplate{TmpDir: t.TempDir()}
+	_, err := tmpl.BuildMCPConfig(ctx, []string{"biff"}, DefaultMCPRegistry())
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 3*time.Second)
+}
+
 func TestBuildMCPConfig(t *testing.T) {
+	isolateProxyProfile(t)
 	registry := DefaultMCPRegistry()
 
 	tests := []struct {
@@ -62,7 +123,7 @@ func TestBuildMCPConfig(t *testing.T) {
 			tmpDir := t.TempDir()
 			tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-			path, err := tmpl.BuildMCPConfig(tt.servers, registry)
+			path, err := tmpl.BuildMCPConfig(t.Context(), tt.servers, registry)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)
@@ -96,7 +157,7 @@ func TestBuildMCPConfigContent(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	path, err := tmpl.BuildMCPConfig([]string{"ethos", "beadle-email"}, registry)
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"ethos", "beadle-email"}, registry)
 	require.NoError(t, err)
 	defer os.Remove(path)
 
@@ -240,9 +301,8 @@ func TestDefaultMCPRegistry(t *testing.T) {
 // to a generic "install it" message. All three of today's stdio entries
 // are provisioned by `make test`: ethos via the tools-ethos target,
 // beadle-email via the tools-beadle-email target (a self-build of
-// ./cmd/beadle-email), and biff via the tools-biff target; CI adds
-// GOPATH/bin (where `go install` places ethos and biff) and the build
-// output directory to PATH after installing them.
+// ./cmd/beadle-email), and mcp-proxy via the tools-mcp-proxy target. All
+// three land in the checkout's .tmp/bin, which CI adds to PATH.
 func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 	reg := DefaultMCPRegistry()
 	exercised := 0
@@ -257,7 +317,14 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 			require.True(t, known, "command %q for registry entry %q has no provisioning story in mcpCommandInstallRemedy -- add a tools-%s Makefile target, wire it into CI, and add a case here naming the remedy",
 				cfg.Command, name, cfg.Command)
 
-			for _, a := range cfg.Args {
+			// mcp-proxy takes a profile, not a subcommand. Pin its exact
+			// arguments; --help below still rejects a flag it does not know.
+			path := cfg.Args
+			if cfg.Command == "mcp-proxy" {
+				require.Equal(t, []string{"--config", "biff", "--profile-version", "1"}, cfg.Args)
+				path = nil
+			}
+			for _, a := range path {
 				require.True(t, a != "" && a == strings.TrimSpace(a) && !strings.HasPrefix(a, "-"),
 					"registry entry %q: Args %v contains %q -- Args is the subcommand path only, no flags and no empty or whitespace-only elements (a flag value is indistinguishable by shape from a path element, so no positional rule can single one out correctly)",
 					name, cfg.Args, a)
@@ -270,10 +337,8 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 			}
 
 			args := append(append([]string{}, cfg.Args...), "--help")
-			// 30s, not less: `biff mcp --help` is a Python cold start that takes
-			// ~4s on an idle machine and exceeds 5s while the other packages'
-			// tests run in parallel. The deadline only has to tell "prints usage
-			// and exits" from "started a server that never exits".
+			// The deadline only has to tell "prints usage and exits" from
+			// "started a server that never exits", on a loaded machine.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
@@ -292,7 +357,7 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 				t.Fatalf("registry entry %q: running %s %s: %v\n%s",
 					name, cfg.Command, strings.Join(args, " "), err, out)
 			}
-			cmdPath := mcpCommandPath(cfg.Command, cfg.Args)
+			cmdPath := mcpCommandPath(cfg.Command, path)
 			window := usageLine(string(out))
 			if window == "" {
 				t.Fatalf("registry entry %q: %s %s exited 0 but printed no line starting with the literal \"Usage:\" -- a server that swallows --help and starts also exits 0 on stdin EOF, and a framework that prints a differently-cased or differently-worded usage header (urfave/cli's \"USAGE:\", argparse's \"usage:\", the standard library flag package's \"Usage of\") does not satisfy this:\n%s",
@@ -316,8 +381,9 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 // its own. There is no flag to stop at, no empty element to skip, and no
 // whitespace-only element to collapse -- TestDefaultMCPRegistry_StdioCommandsAreReal
 // requires every element of Args to be non-empty, not whitespace-only,
-// and free of a leading "-" before this helper is ever called, so args
-// here is guaranteed to be pure subcommand path. A TrimSpace in this
+// and free of a leading "-" before this helper is ever called (mcp-proxy,
+// which takes only flags, passes no args here), so args here is
+// guaranteed to be pure subcommand path. A TrimSpace in this
 // helper (an earlier version had one) would mask exactly the whitespace-
 // only element that check exists to catch: {"serve", " "} would collapse
 // to the same string "ethos serve" the real leaf {"serve"} produces, even
@@ -363,8 +429,8 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 // spelling also means a framework with a different usage header --
 // urfave/cli's "USAGE:", argparse's "usage:", the standard library flag
 // package's "Usage of" -- fails to produce a usage window at all, rather
-// than one of those being silently matched as if it were this project's
-// three cobra/click tools.
+// than one of those being silently matched as if it were a cobra or click
+// tool.
 //
 // The join to the next line happens ONLY when nothing follows "Usage:" on
 // its own line: cobra prints "Usage:" alone with the subcommand path on
@@ -434,10 +500,10 @@ func usageLine(out string) string {
 // mission".
 //
 // An unknown ROOT subcommand is a different case again, and is not what
-// this function is for: for these three tools it never produces a leaf
-// vs. non-leaf ambiguity to resolve, because none of them exits 0 on
-// one. Measured directly: ethos and biff both exit 2 (`ethos nosuch`,
-// `biff nosuch`); beadle-email exits 1 (`beadle-email nosuch`). Nothing
+// this function is for: ethos and beadle-email never produce a leaf vs.
+// non-leaf ambiguity to resolve, because neither exits 0 on one. Measured
+// directly: `ethos nosuch` exits 2 and `beadle-email nosuch` exits 1.
+// mcp-proxy has no subcommand in its registry entry. Nothing
 // in this test enforces any particular exit code for that case -- it is
 // cited here only to say what isLeafUsage does not need to handle.
 func isLeafUsage(window string) bool {
@@ -459,8 +525,8 @@ func mcpCommandInstallRemedy(cmd string) (remedy string, known bool) {
 		return "install it via `make tools-ethos`", true
 	case "beadle-email":
 		return "install it via `make tools-beadle-email` (a self-build of ./cmd/beadle-email)", true
-	case "biff":
-		return "install it via `make tools-biff`", true
+	case "mcp-proxy":
+		return "install it via `make tools-mcp-proxy`", true
 	default:
 		return "", false
 	}
@@ -640,7 +706,7 @@ func TestBuildMCPConfig_UnknownShapeRefused(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	_, err := tmpl.BuildMCPConfig([]string{"broken"}, registry)
+	_, err := tmpl.BuildMCPConfig(t.Context(), []string{"broken"}, registry)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `mcp server "broken"`)
 }
@@ -663,6 +729,7 @@ func TestBuildMCPConfig_UnknownShapeRefused(t *testing.T) {
 // added, removed, renamed, retyped -- and is silent only on member order
 // and whitespace, both insignificant per RFC 8259.
 func TestBuildMCPConfig_StdioEmission(t *testing.T) {
+	isolateProxyProfile(t)
 	registry := DefaultMCPRegistry()
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
@@ -675,7 +742,7 @@ func TestBuildMCPConfig_StdioEmission(t *testing.T) {
 			resolved, err := exec.LookPath(cfg.Command)
 			require.NoError(t, err, "test process PATH must carry %q for this assertion to mean anything", cfg.Command)
 
-			path, err := tmpl.BuildMCPConfig([]string{name}, registry)
+			path, err := tmpl.BuildMCPConfig(t.Context(), []string{name}, registry)
 			require.NoError(t, err)
 			defer os.Remove(path)
 
@@ -723,7 +790,7 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 		t.Setenv("PATH", binDir)
 
 		tmpl := &MissionTemplate{TmpDir: t.TempDir()}
-		path, err := tmpl.BuildMCPConfig([]string{"fake"}, registry)
+		path, err := tmpl.BuildMCPConfig(t.Context(), []string{"fake"}, registry)
 		require.NoError(t, err)
 		defer os.Remove(path)
 
@@ -743,9 +810,11 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 	t.Run("absent binary fails before any file is written", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir()) // empty: binName is nowhere on it
 
-		dest := &MissionTemplate{TmpDir: t.TempDir()}
-		path, err := dest.BuildMCPConfig([]string{"fake"}, registry)
+		var log bytes.Buffer
+		dest := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
+		path, err := dest.BuildMCPConfig(t.Context(), []string{"fake"}, registry)
 		require.Error(t, err)
+		assert.Contains(t, log.String(), "not found on the daemon's PATH", "the daemon log must name the cause")
 		assert.Contains(t, err.Error(), `"fake"`)
 		assert.Contains(t, err.Error(), binName)
 		assert.Empty(t, path)
@@ -775,7 +844,7 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 			"fake": {Command: "./fake"},
 		}
 		dest := &MissionTemplate{TmpDir: t.TempDir()}
-		path, err := dest.BuildMCPConfig([]string{"fake"}, relRegistry)
+		path, err := dest.BuildMCPConfig(t.Context(), []string{"fake"}, relRegistry)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), `"fake"`)
 		assert.Contains(t, err.Error(), "./fake")
@@ -810,7 +879,7 @@ func TestBuildMCPConfig_SelectedBuiltBeforeAnyWrite(t *testing.T) {
 	}
 
 	dest := &MissionTemplate{TmpDir: t.TempDir()}
-	path, err := dest.BuildMCPConfig([]string{"resolvable", "absent"}, registry)
+	path, err := dest.BuildMCPConfig(t.Context(), []string{"resolvable", "absent"}, registry)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"absent"`)
 	assert.Empty(t, path)
@@ -828,7 +897,7 @@ func TestBuildMCPConfig_HTTPServerEmission(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}
 
-	path, err := tmpl.BuildMCPConfig([]string{"context7"}, registry)
+	path, err := tmpl.BuildMCPConfig(t.Context(), []string{"context7"}, registry)
 	require.NoError(t, err)
 	defer os.Remove(path)
 

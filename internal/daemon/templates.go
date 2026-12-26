@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/punt-labs/punt-observe-go/logging"
 )
@@ -87,7 +90,7 @@ func DefaultMCPRegistry() map[string]MCPServerConfig {
 	return map[string]MCPServerConfig{
 		"ethos":        {Command: "ethos", Args: []string{"serve"}},
 		"beadle-email": {Command: "beadle-email", Args: []string{"serve"}},
-		"biff":         {Command: "biff", Args: []string{"mcp"}},
+		"biff":         {Command: "mcp-proxy", Args: []string{"--config", "biff", "--profile-version", "1"}},
 		"context7": {
 			Type: "http",
 			URL:  "https://mcp.context7.com/mcp",
@@ -111,6 +114,27 @@ func (t *MissionTemplate) logger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// proxyCheckTimeout bounds mcp-proxy's profile check, which only reads a file.
+const proxyCheckTimeout = 10 * time.Second
+
+// checkProxyProfile asks mcp-proxy whether the profile args names is
+// installed and valid. Without this check mcp-proxy exits inside the worker,
+// which then runs without the server and reports nothing. The check does not
+// connect, so it does not detect a stopped daemon behind the proxy.
+func checkProxyProfile(ctx context.Context, proxy string, args []string) error {
+	ctx, cancel := context.WithTimeout(ctx, proxyCheckTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, proxy, append(slices.Clone(args), "--check-config")...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("mcp-proxy profile check failed (%s); run `biff proxy-profile install` "+
+			"as the user that runs beadle-daemon, with mcp-proxy 0.7.0 or newer: %w",
+			logging.Escape(strings.TrimSpace(string(out))), err)
+	}
+	return nil
+}
+
 // BuildMCPConfig writes a temporary MCP server configuration file containing
 // only the named servers and returns its path. Each name must exist in
 // registry. For a stdio entry (Command != ""), the Command written to the
@@ -121,10 +145,11 @@ func (t *MissionTemplate) logger() *slog.Logger {
 // here, rather than widening the worker's PATH, is the chosen trust
 // boundary. An http entry (Command == "") is written through unchanged:
 // Validate already confirmed its shape, and there is no Command to
-// resolve. registry itself is never mutated -- selected is a fresh map
+// resolve. An mcp-proxy entry must also pass checkProxyProfile. registry
+// itself is never mutated -- selected is a fresh map
 // whose stdio entries carry the resolved path, built before any write.
 // The caller must os.Remove the file after use.
-func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]MCPServerConfig) (string, error) {
+func (t *MissionTemplate) BuildMCPConfig(ctx context.Context, servers []string, registry map[string]MCPServerConfig) (string, error) {
 	if err := os.MkdirAll(t.TmpDir, 0o700); err != nil {
 		return "", fmt.Errorf("create tmp dir %s: %w", t.TmpDir, err)
 	}
@@ -141,9 +166,11 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 		if cfg.Command != "" {
 			resolved, err := exec.LookPath(cfg.Command)
 			if err != nil {
-				return "", fmt.Errorf("mcp server %q: command %q not found on the daemon's "+
+				err = fmt.Errorf("mcp server %q: command %q not found on the daemon's "+
 					"PATH; install it or add its directory to PATH in the unit/plist that "+
 					"starts beadle-daemon: %w", name, cfg.Command, err)
+				t.logger().Error("mcp server unavailable", "error", logging.Escape(err.Error()))
+				return "", err
 			}
 			// exec.LookPath returns a Command containing a path separator
 			// (e.g. "./fake" or "../fake") verbatim once it confirms the
@@ -164,6 +191,13 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 			}
 			t.logger().Info("resolved mcp server command",
 				"server", logging.Escape(name), "command", logging.Escape(cfg.Command), "resolved", logging.Escape(resolved))
+			if cfg.Command == "mcp-proxy" {
+				if err := checkProxyProfile(ctx, resolved, cfg.Args); err != nil {
+					err = fmt.Errorf("mcp server %q: %w", name, err)
+					t.logger().Error("mcp server unavailable", "error", logging.Escape(err.Error()))
+					return "", err
+				}
+			}
 			cfg.Command = resolved
 		}
 		selected[name] = cfg

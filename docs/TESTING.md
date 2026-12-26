@@ -105,7 +105,7 @@ including the real `ethos` CLI, runs for real inside a
   target — no build tag, no `-tags=integration`, no CI-only invocation. A
   developer's `make test`/`make check` and CI's `go test -race -count=1
   ./...` step run identically.
-- **`ethos`, `beadle-email`, and `biff` are required tools**, each
+- **`ethos`, `beadle-email`, and `mcp-proxy` are required tools**, each
   made available automatically by a `test`-dependency target.
   `internal/daemon/templates_test.go`'s
   `TestDefaultMCPRegistry_StdioCommandsAreReal` is the consumer: it runs
@@ -113,12 +113,9 @@ including the real `ethos` CLI, runs for real inside a
   fails loudly, per the no-`t.Skip` rule above, if the binary is missing.
   `ethos` is pinned via `Makefile`'s `ETHOS_VERSION` and installed by
   `tools-ethos` (`go install` with `GOBIN=$(CURDIR)/.tmp/bin`, leaving the
-  user's installed ethos untouched). `tools-biff` reuses any executable
-  `biff` already on `PATH`, without calling uv. If none is on `PATH`, it
-  reuses the pinned fallback in uv's tool bin or installs it with
-  `uv tool install` if needed. The test recipe adds the uv tool bin
-  directory to `PATH` if needed. `beadle-email` has no
-  version pin and is **not** installed into either shared directory —
+  user's installed ethos untouched). `tools-mcp-proxy` installs
+  `mcp-proxy`, the command that connects a worker to biff, the same way
+  from `MCP_PROXY_VERSION`. `beadle-email` has no version pin —
   `tools-beadle-email` self-builds this branch's own `./cmd/beadle-email`
   with `go build -o` into `$(CURDIR)/.tmp/bin`, a directory scoped to
   *this checkout*, so the binary under test is always the code under
@@ -130,20 +127,15 @@ including the real `ethos` CLI, runs for real inside a
   build from another branch, or nothing at all. CI runs the same
   provisioning targets before its `Test` step and adds the
   per-checkout `.tmp/bin` (an absolute path built from
-  `$GITHUB_WORKSPACE`, containing both test ethos and beadle-email),
-  `$(go env GOPATH)/bin`, and the uv tool bin directory (where `uv tool install`
-  places the fallback `biff`) to `$GITHUB_PATH` so `exec.LookPath` finds all three. Because
-  the fallback install still writes to a host-global directory, a
-  version-pin bump racing against a concurrent `make test` on the same
-  host (e.g. two worktrees provisioning at once) can still interleave;
-  ethos and beadle-email's per-checkout directory is immune to this by
-  construction, since nothing else on the host ever writes there.
+  `$GITHUB_WORKSPACE`, containing all three tools) to `$GITHUB_PATH` so
+  `exec.LookPath` finds them. No other checkout writes to that directory,
+  so two worktrees can provision at once.
 
 ## Ethos handoff snapshot
 
 With a compatible Ethos release, the Linux amd64 profile runs the blocking
-`make check` in a snapshot. It supplies Go, analyzers, test Ethos, biff,
-and Node tools from a pinned archive. It still builds the checkout's own
+`make check` in a snapshot. It supplies Go, analyzers, test Ethos,
+mcp-proxy, and Node tools from a pinned archive. It still builds the checkout's own
 `beadle-email` and runs the full race-enabled suite. Ethos verifies the host
 tools declared in the profile, including Git, make, GCC, GnuPG, ShellCheck,
 `pass`, and `secret-tool` (Ubuntu package `libsecret-tools`). Only loopback
@@ -168,14 +160,14 @@ Missing or stale data defers the snapshot rather than passing it; run
 `ethos handoff refresh-data` or the explicit live `make check`.
 
 To package a new runtime, use `make handoff-runtime-bundle` on Linux amd64
-with the official Node distribution and uv versions pinned by the
+with the official Node distribution version pinned by the
 [Handoff runtime workflow](../.github/workflows/handoff-runtime.yml), or
 dispatch that workflow on `main` with the next `handoff-runtime-vN` tag.
 Publish the archive and verify its digest before updating the profile's URL
 and digest together. The archive's `cache/go-download` contains the Go tool
 and dependency sources and their license notices. A snapshot rejects a bundle
 made for different Go modules or Makefile tool pins. A rebuild can resolve
-different transitive npm and Python packages; the published archive's digest
+different transitive npm packages; the published archive's digest
 pins the exact result.
 Runtime prereleases have no changelog; they are not product updates.
 

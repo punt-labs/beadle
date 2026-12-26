@@ -13,7 +13,10 @@ MARKDOWNLINT_VERSION := 0.24.2
 # ethos's module path is still github.com/punt-labs/ethos/v4 while its tags are
 # v5.x, so `@v5.2.3` is rejected by the Go module resolver.
 ETHOS_VERSION := v4.22.2-0.20261125225541-235729d48cf9
-BIFF_VERSION := 1.24.2
+# The daemon's workers reach biff through mcp-proxy. It needs a newer Go than
+# this module, so tools-mcp-proxy names its own toolchain.
+MCP_PROXY_VERSION := v0.7.0
+MCP_PROXY_GOTOOLCHAIN := go1.27.5
 
 # Where `make install` puts beadle-email. Overridable so the install recipe can
 # be tested against a scratch directory instead of the real ~/.local/bin.
@@ -79,7 +82,7 @@ endef
 
 SHELL_SCRIPTS := $(shell git ls-files --cached --others --exclude-standard -z 2>/dev/null | $(DISCOVER_SHELL_SCRIPTS))
 
-.PHONY: help lint lint-strict lint-shell test-shell-discovery test-tools-biff test-install probe-test-path vet staticcheck vulncheck docs tools-ethos tools-biff tools-beadle-email test test-integration check handoff-runtime-bundle handoff-runtime-inputs handoff-runtime-verify format build build-daemon install deploy-commands clean dist docker docker-push cover doctor prfaq clean-tex
+.PHONY: help lint lint-strict lint-shell test-shell-discovery test-install vet staticcheck vulncheck docs tools-ethos tools-mcp-proxy tools-beadle-email test test-integration check handoff-runtime-bundle handoff-runtime-inputs handoff-runtime-verify format build build-daemon install deploy-commands clean dist docker docker-push cover doctor prfaq clean-tex
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -104,7 +107,7 @@ vulncheck: ## Scan imports + call graph for known Go vulnerabilities
 	$(call go-tool,golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)) \
 	  $(if $(ETHOS_HANDOFF_RUNTIME),-db "file://$(ETHOS_HANDOFF_RUNTIME)/data/govulndb") ./...
 
-lint-shell: test-shell-discovery test-tools-biff test-install ## Lint every shell script in the repo (shellcheck)
+lint-shell: test-shell-discovery test-install ## Lint every shell script in the repo (shellcheck)
 	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not found — install it (apt install shellcheck / brew install shellcheck)"; exit 1; }
 	@test -n "$(SHELL_SCRIPTS)" || { echo "lint-shell: discovered no shell scripts (by shebang) — 'git ls-files' returned nothing (not a git checkout?)"; exit 1; }
 	shellcheck $(SHELL_SCRIPTS)
@@ -118,46 +121,6 @@ test-shell-discovery: ## Regression test: a malicious filename must not execute 
 	  test ! -e PWNED || { echo "test-shell-discovery: FAIL -- a crafted filename executed as shell text (PWNED created)"; exit 1; }; \
 	  grep -qF 'x";touch PWNED;"y' found.txt || { echo "test-shell-discovery: FAIL -- the crafted-but-legitimate script was not discovered"; exit 1; } ) && \
 	echo "test-shell-discovery: PASS"
-
-test-tools-biff: ## Regression test: reuse biff on PATH and install the pin only when absent
-	@set -e; \
-	make=$$(command -v "$(MAKE_COMMAND)"); \
-	mkdir -p "$(CURDIR)/.tmp"; \
-	tmp=$$(mktemp -d "$(CURDIR)/.tmp/test-tools-biff.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
-	for tool in sed xargs sh grep printenv; do ln -s "$$(command -v "$$tool")" "$$tmp/$$tool"; done; \
-	test_path_for() { \
-		PATH="$$1" MAKEFLAGS= "$$make" --no-print-directory \
-		  BEADLE_EMAIL_BIN="$$tmp/beadle-bin" TEST_ETHOS_BIN="$$tmp/ethos-bin" probe-test-path; \
-	}; \
-	mkdir "$$tmp/nonexec"; \
-	printf '#!/bin/sh\nexit 0\n' > "$$tmp/nonexec/biff"; \
-	printf '#!/bin/sh\nexit 0\n' > "$$tmp/biff"; \
-	printf '%s\n' '#!/bin/sh' \
-	  'printf "%s\n" "$$*" >> "$${0%/*}/calls"' \
-	  'case "$$*" in' \
-	  '  "tool dir --bin") printf "%s\n" "$${0%/*}/cached" ;;' \
-	  '  "tool list") printf "punt-biff v%s\n" "$(BIFF_VERSION)" ;;' \
-	  '  *) printf "%s\n" "$$*" ;;' 'esac' > "$$tmp/uv"; \
-	chmod +x "$$tmp/biff" "$$tmp/uv"; \
-	PATH="$$tmp/nonexec:$$tmp" MAKEFLAGS= "$$make" --no-print-directory BIFF_VERSION="$(BIFF_VERSION)" tools-biff; \
-	selected=$$(test_path_for "$$tmp/nonexec:$$tmp"); \
-	test "$$selected" = "$$tmp/beadle-bin:$$tmp/ethos-bin:$$tmp/nonexec:$$tmp" || { echo "test-tools-biff: unexpectedly changed PATH with executable biff present: $$selected" >&2; exit 1; }; \
-	test ! -e "$$tmp/calls" || { echo "test-tools-biff: unexpectedly ran uv with executable biff on PATH" >&2; exit 1; }; \
-	rm "$$tmp/biff"; \
-	calls=$$(PATH="$$tmp" MAKEFLAGS= "$$make" --no-print-directory BIFF_VERSION="$(BIFF_VERSION)" tools-biff); \
-	test "$$calls" = "tool install --force punt-biff==$(BIFF_VERSION)" || { echo "test-tools-biff: unexpected fallback command: $$calls" >&2; exit 1; }; \
-	mkdir "$$tmp/cached"; \
-	printf '#!/bin/sh\nexit 0\n' > "$$tmp/cached/biff"; chmod +x "$$tmp/cached/biff"; \
-	selected=$$(test_path_for "$$tmp"); \
-	test "$$selected" = "$$tmp/beadle-bin:$$tmp/ethos-bin:$$tmp:$$tmp/cached" || { echo "test-tools-biff: did not append the fallback directory without biff on PATH: $$selected" >&2; exit 1; }; \
-	rm "$$tmp/calls"; \
-	calls=$$(PATH="$$tmp/nonexec:$$tmp" MAKEFLAGS= "$$make" --no-print-directory BIFF_VERSION="$(BIFF_VERSION)" tools-biff); \
-	test -s "$$tmp/calls" || { echo "test-tools-biff: treated a non-executable biff as installed" >&2; exit 1; }; \
-	grep -qFx 'tool list' "$$tmp/calls" || { echo "test-tools-biff: reused the cached fallback without checking its version" >&2; exit 1; }; \
-	test -z "$$calls" || { echo "test-tools-biff: unexpectedly reinstalled the cached fallback: $$calls" >&2; exit 1; }; \
-	selected=$$(test_path_for "$$tmp/nonexec:$$tmp"); \
-	test "$$selected" = "$$tmp/beadle-bin:$$tmp/ethos-bin:$$tmp/nonexec:$$tmp:$$tmp/cached" || { echo "test-tools-biff: did not append the fallback directory with non-executable biff on PATH: $$selected" >&2; exit 1; }; \
-	echo "test-tools-biff: PASS"
 
 docs: ## Lint markdown
 	npx --yes markdownlint-cli2@$(MARKDOWNLINT_VERSION) "**/*.md" "#node_modules"
@@ -210,37 +173,17 @@ else
 	GOBIN="$(TEST_ETHOS_BIN)" go install github.com/punt-labs/ethos/v4/cmd/ethos@$(ETHOS_VERSION)
 endif
 
-define BIFF_ON_PATH
-	biff_on_path() ( \
-		path=$$PATH; \
-		while :; do \
-			dir=$${path%%:*}; dir=$${dir:-.}; \
-			if [ -f "$$dir/biff" ] && [ -x "$$dir/biff" ]; then return 0; fi; \
-			case "$$path" in \
-				*:*) path=$${path#*:} ;; \
-				*) return 1 ;; \
-			esac; \
-		done \
-	)
-endef
-
-tools-biff: ## Reuse biff on PATH or install the pinned fallback for tests
-	@$(BIFF_ON_PATH); \
-	if biff_on_path; then \
-		echo "tools-biff: biff already on PATH, skipping" >&2; \
-	else \
-		command -v uv >/dev/null 2>&1 || { echo "tools-biff: uv not found on PATH -- install uv (https://docs.astral.sh/uv/) to provision biff" >&2; exit 1; }; \
-		uvbin=$$(uv tool dir --bin); uvbin_status=$$?; \
-		if [ $$uvbin_status -ne 0 ] || [ -z "$$uvbin" ]; then \
-			echo "tools-biff: 'uv tool dir --bin' failed (exit $$uvbin_status) or produced no output (stdout: $$uvbin)" >&2; \
-			exit 1; \
-		fi; \
-		if [ -f "$$uvbin/biff" ] && [ -x "$$uvbin/biff" ] && listing=$$(uv tool list) && printf '%s\n' "$$listing" | grep -qFx "punt-biff v$(BIFF_VERSION)"; then \
-			echo "tools-biff: pinned fallback already installed, skipping" >&2; \
-		else \
-			uv tool install --force punt-biff==$(BIFF_VERSION); \
-		fi; \
-	fi
+tools-mcp-proxy: ## Install the pinned test mcp-proxy without replacing the user's
+	mkdir -p "$(TEST_ETHOS_BIN)"
+ifneq ($(ETHOS_HANDOFF_RUNTIME),)
+	@tmp=$$(mktemp "$(TEST_ETHOS_BIN)/mcp-proxy.XXXXXX") && \
+	  trap 'rm -f -- "$$tmp"' EXIT && \
+	  install -m 0755 "$(ETHOS_HANDOFF_RUNTIME)/go-tools/mcp-proxy@$(MCP_PROXY_VERSION)" "$$tmp" && \
+	  mv -fT -- "$$tmp" "$(TEST_ETHOS_BIN)/mcp-proxy"
+else
+	GOTOOLCHAIN=$(MCP_PROXY_GOTOOLCHAIN) GOBIN="$(TEST_ETHOS_BIN)" \
+	  go install github.com/punt-labs/mcp-proxy/cmd/mcp-proxy@$(MCP_PROXY_VERSION)
+endif
 
 # Per-checkout, not host-global: tools-beadle-email self-builds THIS
 # checkout's own branch content, so its output directory must not be
@@ -256,26 +199,11 @@ tools-beadle-email: ## Self-build this branch's beadle-email into BEADLE_EMAIL_B
 	mkdir -p "$(BEADLE_EMAIL_BIN)"
 	go build -ldflags="$(LDFLAGS)" -o "$(BEADLE_EMAIL_BIN)/beadle-email" ./cmd/beadle-email/
 
-# uv may install the fallback outside PATH. Add its bin directory at
-# recipe time only when biff still isn't on PATH.
-TEST_PREREQS := tools-ethos tools-biff tools-beadle-email
+TEST_PREREQS := tools-ethos tools-mcp-proxy tools-beadle-email
 
 define TEST_RUN
-	$(BIFF_ON_PATH); \
-	test_path="$(BEADLE_EMAIL_BIN):$(TEST_ETHOS_BIN):$$PATH"; \
-	if ! biff_on_path; then \
-		uvbin=$$(uv tool dir --bin); uvbin_status=$$?; \
-		if [ $$uvbin_status -ne 0 ] || [ -z "$$uvbin" ]; then \
-			echo "$@: 'uv tool dir --bin' failed (exit $$uvbin_status) or produced no output (stdout: $$uvbin) -- cannot build the PATH that carries biff" >&2; \
-			exit 1; \
-		fi; \
-		test_path="$$test_path:$$uvbin"; \
-	fi; \
-	PATH="$$test_path" $(1)
+	PATH="$(BEADLE_EMAIL_BIN):$(TEST_ETHOS_BIN):$$PATH" $(1)
 endef
-
-probe-test-path:
-	@$(call TEST_RUN,printenv PATH)
 
 test: $(TEST_PREREQS) ## Run tests with race detection
 	$(call TEST_RUN,go test -race -count=1 ./...)
@@ -287,7 +215,7 @@ check: handoff-runtime-verify lint lint-strict vulncheck docs test ## Run all qu
 
 handoff-runtime-inputs:
 	@sha256sum go.mod go.sum && printf '%s\n' \
-	  "$(GOTOOLCHAIN) $(STATICCHECK_VERSION) $(GOLANGCI_LINT_VERSION) $(GOVULNCHECK_VERSION) $(MARKDOWNLINT_VERSION) $(ETHOS_VERSION) $(BIFF_VERSION)"
+	  "$(GOTOOLCHAIN) $(STATICCHECK_VERSION) $(GOLANGCI_LINT_VERSION) $(GOVULNCHECK_VERSION) $(MARKDOWNLINT_VERSION) $(ETHOS_VERSION) $(MCP_PROXY_VERSION) $(MCP_PROXY_GOTOOLCHAIN)"
 
 handoff-runtime-verify:
 ifneq ($(ETHOS_HANDOFF_RUNTIME),)
@@ -299,7 +227,8 @@ endif
 handoff-runtime-bundle: ## Build an Ethos offline runtime archive in .tmp/
 	mkdir -p .tmp
 	inputs=$$($(MAKE) --no-print-directory --silent handoff-runtime-inputs) && printf '%s\n' "$$inputs" | \
-	  bash scripts/build-handoff-runtime.sh .tmp "$(MARKDOWNLINT_VERSION)" "$(BIFF_VERSION)" \
+	  bash scripts/build-handoff-runtime.sh .tmp "$(MARKDOWNLINT_VERSION)" \
+	  "$(MCP_PROXY_GOTOOLCHAIN)" github.com/punt-labs/mcp-proxy/cmd/mcp-proxy@$(MCP_PROXY_VERSION) \
 	  honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) \
 	  github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) \
 	  golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) \

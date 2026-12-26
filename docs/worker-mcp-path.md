@@ -15,8 +15,8 @@ That restricted `PATH` is deliberate — the comment above it ties it to
 defense against a compromised or adversarial worker reaching arbitrary
 host binaries. But `DefaultMCPRegistry()` (`internal/daemon/templates.go`)
 names three stdio MCP servers by bare command name — `ethos`, `beadle-email`,
-`biff` — and `BuildMCPConfig` writes those bare names straight into the
-per-spawn `mcp-config.json` it hands to `claude --mcp-config`. When the
+`mcp-proxy` (which connects to biff) — and `BuildMCPConfig` writes those
+bare names straight into the per-spawn `mcp-config.json` it hands to `claude --mcp-config`. When the
 worker process starts, Claude Code's MCP client resolves `"command":
 "ethos"` against *the worker subprocess's own* `PATH` — the three-entry
 string above — not against the daemon's `PATH`.
@@ -26,16 +26,16 @@ use are on that list:
 
 | Binary | Provisioning target | Install location |
 |---|---|---|
-| `ethos` | `tools-ethos` | `go install`'s resolved `GOBIN` or first `GOPATH` entry's `bin/` (`$GOINSTALL_BIN`, Makefile L242-244) |
-| `biff` | `tools-biff` | `uv tool dir --bin` (typically `~/.local/bin`, but not guaranteed) |
+| `ethos` | `tools-ethos` | `$(CURDIR)/.tmp/bin` (per-checkout `go install`) |
+| `mcp-proxy` | `tools-mcp-proxy` | `$(CURDIR)/.tmp/bin` (per-checkout `go install`) |
 | `beadle-email` | `tools-beadle-email` | `$(CURDIR)/.tmp/bin` (per-checkout self-build) |
 
 `handler.go`'s own `whitelistDirs` for the **CLI** runner already hits this
 exact mismatch for a parallel case — it includes
 `~/.local/bin` plus the running daemon binary's own directory, which
 happens to catch `beadle-email` when the daemon is installed there, but
-still misses a `go install`-provisioned `ethos` or a `uv`-provisioned
-`biff` whose bin dir differs from `~/.local/bin`. The **Claude worker's**
+still misses an `ethos` or `mcp-proxy` installed anywhere other than
+`~/.local/bin`. The **Claude worker's**
 `PATH` (`spawner.go`'s `workerPATH`) is a separate, even narrower list that
 contains none of the three.
 
