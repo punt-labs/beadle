@@ -8,8 +8,8 @@ checks:
       platforms:
         linux-amd64:
           bundle: beadle-handoff-linux-amd64.tar.gz
-          sha256: 677e1edea1c29631f3576ca912368054f2e9cd118baaa57ec6e95b6ccdc51503
-          url: https://github.com/punt-labs/beadle/releases/download/handoff-runtime-v2/beadle-handoff-linux-amd64.tar.gz
+          sha256: f6c615c90e8742016fd4a29f231adaaf7c00be003a14c17feff18a297d196bea
+          url: https://github.com/punt-labs/beadle/releases/download/handoff-runtime-v3/beadle-handoff-linux-amd64.tar.gz
           path: ["{runtime}/go/bin", "{runtime}/bin", "{runtime}/node/bin"]
           env:
             CGO_ENABLED: "1"
