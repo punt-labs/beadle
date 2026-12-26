@@ -1,9 +1,11 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,13 +43,15 @@ url = "ws://127.0.0.1:1/mcp"
 // why, so the daemon must refuse the config and name the command that fixes it.
 func TestBuildMCPConfig_MissingProxyProfile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	tmpl := &MissionTemplate{TmpDir: t.TempDir()}
+	var log bytes.Buffer
+	tmpl := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
 
 	path, err := tmpl.BuildMCPConfig([]string{"biff"}, DefaultMCPRegistry())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `mcp server "biff"`)
 	assert.Contains(t, err.Error(), "profile is required")
 	assert.Contains(t, err.Error(), "biff proxy-profile install")
+	assert.Contains(t, log.String(), "biff proxy-profile install", "the daemon log must name the fix")
 	assert.Empty(t, path)
 
 	entries, readErr := os.ReadDir(tmpl.TmpDir)
@@ -789,9 +793,11 @@ func TestBuildMCPConfig_ResolvesStdioCommand(t *testing.T) {
 	t.Run("absent binary fails before any file is written", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir()) // empty: binName is nowhere on it
 
-		dest := &MissionTemplate{TmpDir: t.TempDir()}
+		var log bytes.Buffer
+		dest := &MissionTemplate{TmpDir: t.TempDir(), Logger: slog.New(slog.NewTextHandler(&log, nil))}
 		path, err := dest.BuildMCPConfig([]string{"fake"}, registry)
 		require.Error(t, err)
+		assert.Contains(t, log.String(), "not found on the daemon's PATH", "the daemon log must name the cause")
 		assert.Contains(t, err.Error(), `"fake"`)
 		assert.Contains(t, err.Error(), binName)
 		assert.Empty(t, path)

@@ -166,9 +166,11 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 		if cfg.Command != "" {
 			resolved, err := exec.LookPath(cfg.Command)
 			if err != nil {
-				return "", fmt.Errorf("mcp server %q: command %q not found on the daemon's "+
+				err = fmt.Errorf("mcp server %q: command %q not found on the daemon's "+
 					"PATH; install it or add its directory to PATH in the unit/plist that "+
 					"starts beadle-daemon: %w", name, cfg.Command, err)
+				t.logger().Error("mcp server unavailable", "error", logging.Escape(err.Error()))
+				return "", err
 			}
 			// exec.LookPath returns a Command containing a path separator
 			// (e.g. "./fake" or "../fake") verbatim once it confirms the
@@ -191,7 +193,9 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 				"server", logging.Escape(name), "command", logging.Escape(cfg.Command), "resolved", logging.Escape(resolved))
 			if cfg.Command == "mcp-proxy" {
 				if err := checkProxyProfile(resolved, cfg.Args); err != nil {
-					return "", fmt.Errorf("mcp server %q: %w", name, err)
+					err = fmt.Errorf("mcp server %q: %w", name, err)
+					t.logger().Error("mcp server unavailable", "error", logging.Escape(err.Error()))
+					return "", err
 				}
 			}
 			cfg.Command = resolved
