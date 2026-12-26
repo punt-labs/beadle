@@ -320,8 +320,9 @@ func TestDefaultMCPRegistry_StdioCommandsAreReal(t *testing.T) {
 // its own. There is no flag to stop at, no empty element to skip, and no
 // whitespace-only element to collapse -- TestDefaultMCPRegistry_StdioCommandsAreReal
 // requires every element of Args to be non-empty, not whitespace-only,
-// and free of a leading "-" before this helper is ever called, so args
-// here is guaranteed to be pure subcommand path. A TrimSpace in this
+// and free of a leading "-" before this helper is ever called (mcp-proxy,
+// which takes only flags, passes no args here), so args here is
+// guaranteed to be pure subcommand path. A TrimSpace in this
 // helper (an earlier version had one) would mask exactly the whitespace-
 // only element that check exists to catch: {"serve", " "} would collapse
 // to the same string "ethos serve" the real leaf {"serve"} produces, even
@@ -367,8 +368,8 @@ var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
 // spelling also means a framework with a different usage header --
 // urfave/cli's "USAGE:", argparse's "usage:", the standard library flag
 // package's "Usage of" -- fails to produce a usage window at all, rather
-// than one of those being silently matched as if it were this project's
-// three cobra/click tools.
+// than one of those being silently matched as if it were a cobra or click
+// tool.
 //
 // The join to the next line happens ONLY when nothing follows "Usage:" on
 // its own line: cobra prints "Usage:" alone with the subcommand path on
@@ -438,10 +439,10 @@ func usageLine(out string) string {
 // mission".
 //
 // An unknown ROOT subcommand is a different case again, and is not what
-// this function is for: for these three tools it never produces a leaf
-// vs. non-leaf ambiguity to resolve, because none of them exits 0 on
-// one. Measured directly: ethos and biff both exit 2 (`ethos nosuch`,
-// `biff nosuch`); beadle-email exits 1 (`beadle-email nosuch`). Nothing
+// this function is for: ethos and beadle-email never produce a leaf vs.
+// non-leaf ambiguity to resolve, because neither exits 0 on one. Measured
+// directly: `ethos nosuch` exits 2 and `beadle-email nosuch` exits 1.
+// mcp-proxy has no subcommand in its registry entry. Nothing
 // in this test enforces any particular exit code for that case -- it is
 // cited here only to say what isLeafUsage does not need to handle.
 func isLeafUsage(window string) bool {

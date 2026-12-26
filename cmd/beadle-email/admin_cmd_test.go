@@ -334,8 +334,7 @@ func TestStatusCmd_FailsClosedOnCorruptIdentityConfig(t *testing.T) {
 
 // TestServeCmd_RejectsStrayPositional proves `beadle-email serve bogus`
 // exits non-zero instead of silently starting the MCP server, matching
-// `ethos serve bogus` ("unknown command") and `biff mcp bogus` ("Got
-// unexpected extra argument(s)"). cobra.Command.execute calls
+// `ethos serve bogus` ("unknown command"). cobra.Command.execute calls
 // ValidateArgs (and therefore Args: cobra.NoArgs) before RunE, so driving
 // this through the real rootCmd.Execute() entry point never reaches
 // serveCmd's RunE -- no MCP server, no IMAP dial, no network I/O -- the
