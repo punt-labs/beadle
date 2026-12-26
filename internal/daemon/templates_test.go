@@ -16,7 +16,47 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// isolateProxyProfile points HOME at a temporary directory holding a valid
+// biff profile for mcp-proxy, so no test depends on the host's own profile.
+// Nothing connects to the URL: --check-config only validates the file.
+func isolateProxyProfile(t *testing.T) {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".punt-labs", "mcp-proxy")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "biff.toml"), []byte(`[biff]
+version = 1
+discovery = "static"
+transport = "websocket"
+auth = "none"
+harness = "claude"
+hooks = "disabled"
+url = "ws://127.0.0.1:1/mcp"
+`), 0o600))
+	t.Setenv("HOME", home)
+}
+
+// TestBuildMCPConfig_MissingProxyProfile runs the real mcp-proxy without a
+// biff profile. The worker would start without biff and nothing would say
+// why, so the daemon must refuse the config and name the command that fixes it.
+func TestBuildMCPConfig_MissingProxyProfile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	tmpl := &MissionTemplate{TmpDir: t.TempDir()}
+
+	path, err := tmpl.BuildMCPConfig([]string{"biff"}, DefaultMCPRegistry())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `mcp server "biff"`)
+	assert.Contains(t, err.Error(), "profile is required")
+	assert.Contains(t, err.Error(), "biff proxy-profile install")
+	assert.Empty(t, path)
+
+	entries, readErr := os.ReadDir(tmpl.TmpDir)
+	require.NoError(t, readErr)
+	assert.Empty(t, entries, "BuildMCPConfig must not write a config file when the profile check fails")
+}
+
 func TestBuildMCPConfig(t *testing.T) {
+	isolateProxyProfile(t)
 	registry := DefaultMCPRegistry()
 
 	tests := []struct {
@@ -668,6 +708,7 @@ func TestBuildMCPConfig_UnknownShapeRefused(t *testing.T) {
 // added, removed, renamed, retyped -- and is silent only on member order
 // and whitespace, both insignificant per RFC 8259.
 func TestBuildMCPConfig_StdioEmission(t *testing.T) {
+	isolateProxyProfile(t)
 	registry := DefaultMCPRegistry()
 	tmpDir := t.TempDir()
 	tmpl := &MissionTemplate{TmpDir: tmpDir}

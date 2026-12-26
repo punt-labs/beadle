@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/punt-labs/punt-observe-go/logging"
 )
@@ -111,6 +114,27 @@ func (t *MissionTemplate) logger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
+// proxyCheckTimeout bounds mcp-proxy's profile check, which only reads a file.
+const proxyCheckTimeout = 10 * time.Second
+
+// checkProxyProfile asks mcp-proxy whether the profile args names is
+// installed and valid. Without this check mcp-proxy exits inside the worker,
+// which then runs without the server and reports nothing. The check does not
+// connect, so it does not detect a stopped daemon behind the proxy.
+func checkProxyProfile(proxy string, args []string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), proxyCheckTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, proxy, append(slices.Clone(args), "--check-config")...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("mcp-proxy profile check failed (%s); run `biff proxy-profile install` "+
+			"as the user that runs beadle-daemon, with mcp-proxy 0.7.0 or newer: %w",
+			logging.Escape(strings.TrimSpace(string(out))), err)
+	}
+	return nil
+}
+
 // BuildMCPConfig writes a temporary MCP server configuration file containing
 // only the named servers and returns its path. Each name must exist in
 // registry. For a stdio entry (Command != ""), the Command written to the
@@ -121,7 +145,8 @@ func (t *MissionTemplate) logger() *slog.Logger {
 // here, rather than widening the worker's PATH, is the chosen trust
 // boundary. An http entry (Command == "") is written through unchanged:
 // Validate already confirmed its shape, and there is no Command to
-// resolve. registry itself is never mutated -- selected is a fresh map
+// resolve. An mcp-proxy entry must also pass checkProxyProfile. registry
+// itself is never mutated -- selected is a fresh map
 // whose stdio entries carry the resolved path, built before any write.
 // The caller must os.Remove the file after use.
 func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]MCPServerConfig) (string, error) {
@@ -164,6 +189,11 @@ func (t *MissionTemplate) BuildMCPConfig(servers []string, registry map[string]M
 			}
 			t.logger().Info("resolved mcp server command",
 				"server", logging.Escape(name), "command", logging.Escape(cfg.Command), "resolved", logging.Escape(resolved))
+			if cfg.Command == "mcp-proxy" {
+				if err := checkProxyProfile(resolved, cfg.Args); err != nil {
+					return "", fmt.Errorf("mcp server %q: %w", name, err)
+				}
+			}
 			cfg.Command = resolved
 		}
 		selected[name] = cfg

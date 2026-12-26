@@ -28,7 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `mcp-proxy --config biff --profile-version 1`, as biff's own plugin does. A
   daemon command that lists `biff` under `mcp_servers` needs mcp-proxy 0.7.0
   or newer, the profile from `biff proxy-profile install`, and biff's daemon
-  running.
+  running. If the profile is missing or invalid, the stage fails with an error
+  that names the fix.
 
 - MCP cancellation requests over stdio now reach queued `beadle-email` tool
   calls, so they start with a canceled context (mcp-go 1.5.0).
