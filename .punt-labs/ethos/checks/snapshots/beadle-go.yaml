@@ -8,8 +8,8 @@ checks:
       platforms:
         linux-amd64:
           bundle: beadle-handoff-linux-amd64.tar.gz
-          sha256: 9304c7333d67b91d0f20d1d0737871d3f2e1b1744a120056572487e488fcd261
-          url: https://github.com/punt-labs/beadle/releases/download/handoff-runtime-v4/beadle-handoff-linux-amd64.tar.gz
+          sha256: 8b478568776992b021a50848620c9c6fc6d741452cb47cc85e2d7c1215fd3e7c
+          url: https://github.com/punt-labs/beadle/releases/download/handoff-runtime-v5/beadle-handoff-linux-amd64.tar.gz
           path: ["{runtime}/go/bin", "{runtime}/bin", "{runtime}/node/bin"]
           env:
             CGO_ENABLED: "1"
@@ -21,13 +21,12 @@ checks:
             GOTELEMETRY: "off"
             GOLANGCI_LINT_CACHE: "{scratch}/golangci"
             LANG: C.UTF-8
-            PYTHONDONTWRITEBYTECODE: "1"
             npm_config_cache: "{scratch}/npm"
             npm_config_offline: "true"
             npm_config_update_notifier: "false"
     system:
       tools: [as, awk, bash, cat, chmod, cmp, cp, dd, dirmngr, echo, env, "false", gcc, getopt, git, gpg,
-              gpg-agent, gpgconf, grep, head, install, ld, ln, ls, make, mkdir, mktemp, mv, pass, printenv,
+              gpg-agent, gpgconf, grep, head, install, ld, ln, ls, make, mkdir, mktemp, mv, pass,
               printf, ps, rm, secret-tool, sed, sh, sha256sum, shellcheck, sleep, tr, tty, wc, which, xargs]
     scratch:
       checkout: [.tmp]
