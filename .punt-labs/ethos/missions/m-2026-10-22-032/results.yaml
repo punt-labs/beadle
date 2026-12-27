@@ -114,7 +114,7 @@ results:
         to the self-build rather than the contract's stated 5befda6). All
         scratch shims (old-uv exit-2 shim, uv-symlink-only shim for the
         scrubbed-PATH demo) built under
-        /home/jfreeman/Coding/punt-labs/beadle/.tmp/mission032-scratch/,
+        <repo>/.tmp/mission032-scratch/,
         never in the tree; not committed, not referenced by any tracked
         file. .tmp/bin build artifacts removed from the worktree after every
         demo run; `git status --short` clean before each commit and clean

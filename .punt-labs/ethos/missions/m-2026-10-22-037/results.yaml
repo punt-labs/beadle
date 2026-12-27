@@ -75,7 +75,7 @@ results:
 
         Demo: all fidelity work ran against isolated UV_TOOL_DIR and
         UV_TOOL_BIN_DIR under
-        /home/jfreeman/Coding/punt-labs/beadle/.tmp/mission037-scratch/ (uv
+        <repo>/.tmp/mission037-scratch/ (uv
         honors both env vars, confirmed with `uv tool dir`/`uv tool dir
         --bin` before relying on them) -- the host's real ~/.local/bin/biff
         install was never unlinked, reinstalled, or otherwise touched during

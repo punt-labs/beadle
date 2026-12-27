@@ -39,7 +39,7 @@ results:
 
           - Positive case (all four gates pass): asserts exactly one
             <id>.json file exists, unmarshals it, and asserts Status
-            "completed" and Email.From == "jim@punt-labs.com" -- the pattern
+            "completed" and Email.From == "[redacted-email]" -- the pattern
             in persist_test.go's TestExecutor_Run_PersistsToDisk.
           - Negative cases (gate 1: unsigned message; gate 2: rw- sender):
             assert the store directory is EMPTY, so the persistence
@@ -69,7 +69,7 @@ results:
           b6981f3 test(daemon): assert TestOnNewMail_EndToEnd persists a real pipeline record
 
         Full worktree gate run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on ebb6109, f232868, 201a5bc):
         make vet and make staticcheck clean; make test green across every
         package including internal/daemon (full race suite); make docs

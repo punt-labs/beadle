@@ -65,7 +65,7 @@ results:
         WebSocket transport. (1) No authentication -- added a random 256-bit
         hex bearer token generated in NewWSServer (via crypto/rand), exposed
         through Token(), and required by HandleMCP via an "Authorization:
-        Bearer <token>" header or a "token" query parameter, compared with
+        Bearer [redacted-secret]" header or a "token" query parameter, compared with
         crypto/subtle.ConstantTimeCompare; a missing/wrong token gets a 401
         before the WebSocket upgrade. (2) CheckOrigin unconditionally returned
         true; removed the override so gorilla/websocket's default applies

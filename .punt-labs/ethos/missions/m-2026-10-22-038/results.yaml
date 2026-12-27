@@ -76,7 +76,7 @@ results:
 
         Demo: all fidelity work ran against isolated UV_TOOL_DIR and
         UV_TOOL_BIN_DIR under
-        /home/jfreeman/Coding/punt-labs/beadle/.tmp/mission038-scratch/,
+        <repo>/.tmp/mission038-scratch/,
         reset to empty between the from-scratch and populated test cases;
         the host's real ~/.local/bin/biff install was never unlinked,
         reinstalled, or otherwise touched. The version-drift shim

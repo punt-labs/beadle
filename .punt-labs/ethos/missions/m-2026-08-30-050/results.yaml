@@ -33,7 +33,7 @@ results:
         Report written to .tmp/real-e2e-result.txt containing exactly the four
         required items:
           subject    = [punt-labs/beadle] summarize test-nonce-1788111423e
-          sender     = claude@punt-labs.com
+          sender     = [redacted-email]
           message_id = 2391
           Claude Code CLI processes excluding my own = 8
 

@@ -41,7 +41,7 @@ current_round: 2
 context: |
     Implementation mission for bead beadle-4gm1 (P1 bug), branch
     fix/email-payload-off-contract, worktree
-    /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/email-payload,
+    <repo>/.claude/worktrees/email-payload,
     on main ebb0d47 plus the design commit aa2a165. The design
     (docs/email-payload-handoff.md) is accepted by the evaluator and the
     leader; implement it, do not redesign it. Its "Implementation write

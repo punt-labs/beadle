@@ -14,7 +14,7 @@ results:
           status: pass
         - name: go test ./internal/daemon/... -run TestMCPCommandPath -v (6 table cases PASS, including the two new round-3 rows)
           status: pass
-        - name: 'go test ./internal/daemon/... -run TestUsageLine -v (3 table cases PASS: cobra-shaped, click-shaped, prose-only)'
+        - name: 'go test ./internal/daemon/... -run TestUsageLine -v (3 table cases PASS: [redacted-secret], click-shaped, prose-only)'
           status: pass
         - name: 'finding A proof: temporary {ethos, [--json,serve]} entry, require.False fails with the leading-flag message'
           status: pass
@@ -120,7 +120,7 @@ results:
         go test -race -count=1 ./internal/daemon/ is green.
 
         Worktree gate, run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on 1b9d4a2): make vet and
         make staticcheck clean; make test green across every package
         including internal/daemon (full race suite); make docs reports 0

@@ -102,10 +102,10 @@ results:
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/ethos
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/biff
-          --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal (0.71s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/ethos (0.00s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email (0.01s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/biff (0.70s)
+          --- PASS: [redacted-secret] (0.71s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.01s)
+              --- PASS: [redacted-secret] (0.70s)
           PASS
           ok  	github.com/punt-labs/beadle/internal/daemon	(cached)
 
@@ -135,7 +135,7 @@ results:
         commits (80366ce, 06115c9) predate this mission's creation.
 
         Worktree gate, run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on b6981f3): make vet and
         make staticcheck clean; make test green across every package
         including internal/daemon and cmd/beadle-email (full race suite);

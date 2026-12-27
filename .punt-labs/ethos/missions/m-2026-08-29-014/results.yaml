@@ -22,7 +22,7 @@ results:
       prose: |
         Applied the two operator-approved gosec suppressions exactly as scoped:
 
-        1. G101 on internal/email/config.go's CredResendAPIKey: added an inline
+        1. G101 on internal/email/config.go's CredResendAPIKey: [redacted-secret] an inline
            `// #nosec G101 -- ...` comment explaining it is a secret-resolver
            lookup key name, not an embedded credential value.
 

@@ -105,7 +105,7 @@ results:
 
         Demo: all isolated-directory fidelity work ran against
         UV_TOOL_DIR/UV_TOOL_BIN_DIR under
-        /home/jfreeman/Coding/punt-labs/beadle/.tmp/mission039-scratch/; the
+        <repo>/.tmp/mission039-scratch/; the
         host's real ~/.local/bin/biff install was never unlinked,
         reinstalled, or otherwise touched -- confirmed both by inspection
         and by the final `make test` against the normal host PATH still

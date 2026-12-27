@@ -73,13 +73,13 @@ results:
         ./internal/daemon/:
 
           === RUN   TestOnNewMail_EndToEnd
-          === RUN   TestOnNewMail_EndToEnd/all_four_gates_pass:_pgp-verified_rwx_sender,_signed_command_file,_valid_contract
+          === RUN   TestOnNewMail_EndToEnd/all_four_gates_pass:[redacted-secret]
           === RUN   TestOnNewMail_EndToEnd/gate_1_negative:_unsigned_message_from_an_rwx_sender_creates_nothing
           === RUN   TestOnNewMail_EndToEnd/gate_2_negative:_pgp-signed_message_from_an_rw-_sender_creates_nothing
-          --- PASS: TestOnNewMail_EndToEnd (1.66s)
-              --- PASS: TestOnNewMail_EndToEnd/all_four_gates_pass:_pgp-verified_rwx_sender,_signed_command_file,_valid_contract (1.32s)
-              --- PASS: TestOnNewMail_EndToEnd/gate_1_negative:_unsigned_message_from_an_rwx_sender_creates_nothing (0.08s)
-              --- PASS: TestOnNewMail_EndToEnd/gate_2_negative:_pgp-signed_message_from_an_rw-_sender_creates_nothing (0.26s)
+          --- PASS: [redacted-secret] (1.66s)
+              --- PASS: [redacted-secret] (1.32s)
+              --- PASS: [redacted-secret] (0.08s)
+              --- PASS: [redacted-secret] (0.26s)
           PASS
 
         Commit 2 (950a5f3, internal/daemon/templates_test.go): closed the
@@ -136,10 +136,10 @@ results:
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/ethos
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/biff
-          --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal (1.16s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/ethos (0.00s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email (0.01s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/biff (1.15s)
+          --- PASS: [redacted-secret] (1.16s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.01s)
+              --- PASS: [redacted-secret] (1.15s)
           PASS
 
         Confirmed against the real binaries this passes legitimately, not by
@@ -150,7 +150,7 @@ results:
         [OPTIONS]" (contains "biff mcp").
 
         Worktree gate, run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on 23d283d, the end of the
         eight-round provisioning mission series): make vet and
         make staticcheck clean; make test green across every package
