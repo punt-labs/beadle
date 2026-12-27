@@ -56,7 +56,7 @@ results:
         it never starts a long-running server.
 
         Full local gate run from the worktree
-        (/home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        (<repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve): make vet, make staticcheck, make test
         (full race suite, all packages green), make docs (0 issues in 34
         files) all clean. make lint-strict reports exactly the six

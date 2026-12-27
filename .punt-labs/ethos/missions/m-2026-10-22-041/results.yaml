@@ -71,7 +71,7 @@ results:
 
         Demo: fidelity (a) and (b) ran against isolated
         UV_TOOL_DIR/UV_TOOL_BIN_DIR under
-        /home/jfreeman/Coding/punt-labs/beadle/.tmp/mission041-scratch/; the
+        <repo>/.tmp/mission041-scratch/; the
         host's real ~/.local/bin/biff install was never touched, confirmed
         by the final `make test` against the normal host PATH still showing
         the ordinary skip line. Fidelity (c) and (d) used a counter-based uv

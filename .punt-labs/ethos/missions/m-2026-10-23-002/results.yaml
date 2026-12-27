@@ -69,7 +69,7 @@ results:
         exec.LookPath call removed from BuildMCPConfig, TestBuildMCPConfig_StdioEmission's
         three subtests failed asserting the written command equaled the
         resolved absolute path but got the bare name instead (e.g.
-        "/home/jfreeman/.local/bin/ethos" vs "ethos"); TestBuildMCPConfig_ResolvesStdioCommand's
+        "~/.local/bin/ethos" vs "ethos"); TestBuildMCPConfig_ResolvesStdioCommand's
         first subtest failed the same way against the fake binary's absolute
         path, and its second subtest failed asserting an error was returned for
         the absent-binary case but got nil. Restored, re-ran go build and the

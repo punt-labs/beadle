@@ -23,7 +23,7 @@ write_set:
     - internal/mcp/ws_test.go
     - internal/daemon/handler.go
 success_criteria:
-    - 'All 5 new TDD tests pass: TestOnNewMail_EmptyMCPServersPassesNone, TestOnNewMail_EmptyToolsSystemPromptNoBashdependentResult, TestWSServer_RejectsNoToken, TestWSServer_RejectsOriginHeader, TestVerifyTrust_RejectsProtonHeadersOnNonLocalIMAPHost'
+    - 'All 5 new TDD tests pass: [redacted-secret], TestOnNewMail_EmptyToolsSystemPromptNoBashdependentResult, TestWSServer_RejectsNoToken, TestWSServer_RejectsOriginHeader, TestVerifyTrust_RejectsProtonHeadersOnNonLocalIMAPHost'
     - All pre-existing tests still pass
     - make check passes
     - Commit incrementally — one commit per logical step (file group, single concern, or single PR-equivalent slice). Each commit must pass make check. Do not accumulate more than 30 minutes of uncommitted changes.

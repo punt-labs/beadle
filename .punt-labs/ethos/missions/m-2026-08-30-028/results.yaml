@@ -12,7 +12,7 @@ results:
       evidence:
         - name: pgrep -f claude | ps -eo pid,args - enumerate candidate processes
           status: pass
-        - name: parent-chain walk from tool shell identifies own worker PID 3752626 (/home/jfreeman/.local/bin/claude -p --bare --mcp-config .../.tmp/demo-run-beadle/work/mcp-config-*)
+        - name: parent-chain walk from tool shell identifies own worker PID 3752626 (~/.local/bin/claude -p --bare --mcp-config .../.tmp/demo-run-beadle/work/mcp-config-*)
           status: pass
         - name: filter claude-desktop app/helper processes and wrapper bash shells, exclude self -> 9
           status: pass
@@ -46,7 +46,7 @@ results:
         Smoke-test observation: WorkerSpawner.Run launched a functioning Claude Code
         worker end to end. The tool loop worked (Bash execution and file writes both
         succeeded), the process started in the intended CWD
-        (/home/jfreeman/Coding/punt-labs/beadle), and the MCP config was wired in
+        (<repo>), and the MCP config was wired in
         (visible in the worker's own argv, which is also how the `ethos` CLI was
         reachable to read the contract and submit this result).
 

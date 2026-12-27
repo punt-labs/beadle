@@ -21,7 +21,7 @@ results:
           status: pass
         - name: go test ./internal/daemon/... -run TestDefaultMCPRegistry_StdioCommandsAreReal -v (3 subtests PASS against real binaries)
           status: pass
-        - name: 'go test ./internal/daemon/... -run TestMCPCommandPath -v (4 table cases PASS: serve; serve+--transport+stdio; mcp; bare command)'
+        - name: 'go test ./internal/daemon/... -run TestMCPCommandPath -v (4 table cases PASS: [redacted-secret]; serve+--transport+stdio; mcp; bare command)'
           status: pass
         - name: go test ./internal/daemon/... -race -count=1 (full package, green)
           status: pass
@@ -107,11 +107,11 @@ results:
           === RUN   TestMCPCommandPath/subcommand_with_a_trailing_flag_and_value
           === RUN   TestMCPCommandPath/single-word_subcommand
           === RUN   TestMCPCommandPath/bare_command,_no_args
-          --- PASS: TestMCPCommandPath (0.00s)
-              --- PASS: TestMCPCommandPath/single_subcommand (0.00s)
-              --- PASS: TestMCPCommandPath/subcommand_with_a_trailing_flag_and_value (0.00s)
-              --- PASS: TestMCPCommandPath/single-word_subcommand (0.00s)
-              --- PASS: TestMCPCommandPath/bare_command,_no_args (0.00s)
+          --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.00s)
 
         The surrounding doc comment now says "subcommand path" everywhere
         it said "command line".
@@ -131,10 +131,10 @@ results:
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/ethos
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email
           === RUN   TestDefaultMCPRegistry_StdioCommandsAreReal/biff
-          --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal (0.61s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/ethos (0.00s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/beadle-email (0.01s)
-              --- PASS: TestDefaultMCPRegistry_StdioCommandsAreReal/biff (0.61s)
+          --- PASS: [redacted-secret] (0.61s)
+              --- PASS: [redacted-secret] (0.00s)
+              --- PASS: [redacted-secret] (0.01s)
+              --- PASS: [redacted-secret] (0.61s)
           PASS
 
         Combined run of all three relevant test functions, final state,
@@ -143,7 +143,7 @@ results:
         all green, "ok github.com/punt-labs/beadle/internal/daemon 3.060s".
 
         Worktree gate, run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on 950a5f3): make vet and
         make staticcheck clean; make test green across every package
         including internal/daemon (full race suite); make docs reports 0

@@ -36,7 +36,7 @@ round_decisions:
     entries: []
 context: |
     Review findings on bead beadle-f34m (branch fix/ethos-mcp-serve) from
-    the silent-failure pass: the new registry exec test has an exit-0-only
+    the silent-failure pass: [redacted-secret] new registry exec test has an exit-0-only
     pass condition that a started server also satisfies; a timeout reports
     as a crash; it can pass vacuously; its skip comment is wrong for a
     typo'd {} entry; and its install remedy names a target that only

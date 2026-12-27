@@ -153,7 +153,7 @@ results:
         -count=1 ./internal/daemon/ is green.
 
         Worktree gate, run from
-        /home/jfreeman/Coding/punt-labs/beadle/.claude/worktrees/mcp-serve,
+        <repo>/.claude/worktrees/mcp-serve,
         branch fix/ethos-mcp-serve (building on b652336): make vet and
         make staticcheck clean; make test green across every package
         including internal/daemon (full race suite); make docs reports 0
