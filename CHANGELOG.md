@@ -15,12 +15,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   file and rename it onto the installed name. `make install` honors
   `INSTALL_DIR` (default `~/.local/bin`).
 
-- `beadle-email serve --transport ws` delivers replies longer than 64 KiB. One
-  such reply, such as a long email, used to hang the session.
+- `beadle-email serve` no longer waits up to 30 seconds at exit for a mail
+  server that has stopped answering.
 
-- `beadle-email serve --transport ws` now exits within about 2 seconds of a
-  stop signal. A client that left a request unfinished could keep it running
-  indefinitely.
+- `beadle-email serve --transport ws` exits within a few seconds of a stop
+  signal. An unfinished HTTP request could keep it running indefinitely.
+
+- The WebSocket server no longer hangs a session on a reply longer than 64 KiB,
+  on a client that stops reading, or on a second client; it disconnects the
+  last two. Clients still cannot log in to this transport, because the server
+  does not disclose its access token (PL-2718).
 
 - `make check` no longer fails in one checkout on lint findings recorded in
   another: the strict lint step keeps its cache per checkout, under `.tmp/`.

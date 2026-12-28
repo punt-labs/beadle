@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -29,19 +28,22 @@ const (
 	wsReadLimit = 16 * 1024 * 1024 // 16 MB
 	tokenBytes  = 32               // 256-bit bearer token
 
-	// shutdownTimeout bounds how long shutdown waits for open requests.
+	// shutdownTimeout bounds how long shutdown waits for open HTTP requests.
 	shutdownTimeout = 2 * time.Second
 )
 
 // WSServer serves MCP sessions over WebSocket at /mcp and a health
-// endpoint at /health. Each WebSocket connection gets its own MCP
-// session bridged via io.Pipe.
+// endpoint at /health. A WebSocket connection is bridged to an MCP session
+// via io.Pipe. One client is served at a time: mcp-go gives every such
+// session the same ID, so a second concurrent client is disconnected.
 type WSServer struct {
 	mcp      *server.MCPServer
 	version  string
 	logger   *slog.Logger
 	upgrader websocket.Upgrader
 	token    string
+
+	writeTimeout time.Duration // limit on sending one reply to a client
 }
 
 // NewWSServer creates a WebSocket server that bridges connections to
@@ -58,6 +60,8 @@ func NewWSServer(s *server.MCPServer, version string, logger *slog.Logger) *WSSe
 		version: version,
 		logger:  logger.With("component", "beadle.mcp"),
 		token:   generateToken(),
+
+		writeTimeout: 10 * time.Second,
 	}
 }
 
@@ -81,7 +85,8 @@ func (ws *WSServer) Token() string {
 
 // ListenAndServe starts the HTTP server on 127.0.0.1:port. It blocks
 // until the context is canceled, then shuts down, waiting at most
-// shutdownTimeout for open requests. Binding to
+// shutdownTimeout for open HTTP requests. It does not wait for WebSocket
+// sessions, which end with the process. Binding to
 // loopback only, not 0.0.0.0, is the default for Punt Labs daemons --
 // network exposure requires explicit opt-in this server does not offer
 // today.
@@ -113,9 +118,10 @@ func (ws *WSServer) ListenAndServe(ctx context.Context, port int) error {
 	}
 }
 
-// shutdown gives open requests shutdownTimeout to finish, then closes their
-// connections. ctx is already canceled, so only its values carry over: passing
-// it to Shutdown directly would abandon open requests at once.
+// shutdown gives open HTTP requests shutdownTimeout to finish, then closes
+// their connections. net/http does not track WebSocket sessions, so neither
+// step covers them. ctx is already canceled, so only its values carry over:
+// passing it to Shutdown directly would abandon open requests at once.
 func (ws *WSServer) shutdown(ctx context.Context, srv *http.Server) error {
 	graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
@@ -178,7 +184,7 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(wsReadLimit)
-	defer func() { _ = conn.Close() }()
+	defer ws.close("websocket", conn)
 
 	ws.logger.Debug("websocket session started", "remote", logging.Escape(conn.RemoteAddr().String()))
 
@@ -194,13 +200,12 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	var wg sync.WaitGroup
+	requestsDone, repliesDone := make(chan struct{}), make(chan struct{})
 
 	// Goroutine 1: read WebSocket messages, write to clientWriter (MCP stdin).
-	wg.Add(1)
 	go func() {
-		defer wg.Done()
-		defer func() { _ = clientWriter.Close() }()
+		defer close(requestsDone)
+		defer ws.close("request writer", clientWriter)
 		for {
 			_, msg, err := conn.ReadMessage()
 			if err != nil {
@@ -219,12 +224,11 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 
 	// Goroutine 2: read NDJSON lines from serverReader, write to WebSocket.
 	// StdioServer writes newline-delimited JSON; each line is one message.
-	wg.Add(1)
 	go func() {
-		defer wg.Done()
+		defer close(repliesDone)
 		// Closing the read end fails the MCP server's pending writes, so an
 		// early return here cannot leave Listen blocked on a full pipe.
-		defer func() { _ = serverReader.Close() }()
+		defer ws.close("reply reader", serverReader)
 		// A Reader, not a Scanner: a Scanner caps the line length, and a
 		// reply can be as long as the email it carries.
 		replies := bufio.NewReader(serverReader)
@@ -237,11 +241,12 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 			if len(line) == 0 {
 				continue
 			}
-			if err := conn.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			if err := conn.SetWriteDeadline(time.Now().Add(ws.writeTimeout)); err != nil {
 				cancel()
 				return
 			}
 			if err := conn.WriteMessage(websocket.TextMessage, line); err != nil {
+				ws.logger.Warn("mcp reply not delivered; ending session", "bytes", len(line), "error", logging.Escape(err.Error()))
 				cancel()
 				return
 			}
@@ -250,14 +255,27 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// Run the MCP session. Listen blocks until EOF or context cancel.
-	if err := stdio.Listen(ctx, clientReader, serverWriter); err != nil {
-		ws.logger.Debug("mcp session ended", "error", logging.Escape(err.Error()))
+	if err := stdio.Listen(ctx, clientReader, serverWriter); err != nil && !errors.Is(err, context.Canceled) {
+		ws.logger.Warn("mcp session failed", "error", logging.Escape(err.Error()))
 	}
 
-	// Close the server writer so goroutine 2 sees EOF.
-	_ = serverWriter.Close()
+	// Close the server writer so goroutine 2 sees EOF, and let it send the
+	// last reply. Then close what goroutine 1 can be blocked on: the pipe it
+	// writes to, which nothing reads now, and the socket it reads from.
+	ws.close("reply writer", serverWriter)
 	cancel()
-	wg.Wait()
+	<-repliesDone
+	ws.close("request reader", clientReader)
+	ws.close("websocket", conn)
+	<-requestsDone
 
 	ws.logger.Debug("websocket session ended", "remote", logging.Escape(conn.RemoteAddr().String()))
+}
+
+// close closes one end of a session. A failure changes nothing for the
+// session, which is over, so it is only logged.
+func (ws *WSServer) close(name string, c io.Closer) {
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		ws.logger.Debug("close failed", "closing", name, "error", logging.Escape(err.Error()))
+	}
 }

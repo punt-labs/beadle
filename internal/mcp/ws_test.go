@@ -59,7 +59,7 @@ func TestWSServer_MCPInitialize(t *testing.T) {
 	headers.Set("Authorization", "Bearer "+ws.Token())
 	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 	require.NoError(t, err)
 	defer conn.Close()
@@ -111,7 +111,7 @@ func TestWSServer_RejectsNoToken(t *testing.T) {
 		defer conn.Close()
 	}
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 
 	rejected := err != nil || (wsResp != nil && wsResp.StatusCode != http.StatusSwitchingProtocols)
@@ -142,7 +142,7 @@ func TestWSServer_RejectsOriginHeader(t *testing.T) {
 		defer conn.Close()
 	}
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 
 	rejected := conn == nil || err != nil
@@ -169,7 +169,7 @@ func TestWSServer_LargeReply(t *testing.T) {
 	headers.Set("Authorization", "Bearer "+ws.Token())
 	conn, wsResp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/mcp", headers)
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 	require.NoError(t, err)
 	defer conn.Close()
@@ -285,7 +285,7 @@ func TestWSServer_ListenAndServe(t *testing.T) {
 	headers.Set("Authorization", "Bearer "+ws.Token())
 	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 	require.NoError(t, err)
 	defer conn.Close()

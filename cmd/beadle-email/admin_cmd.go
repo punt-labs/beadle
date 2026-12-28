@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -27,6 +28,9 @@ import (
 )
 
 // --- serve ---
+
+// pollStopTimeout bounds how long serve waits at exit for a mail check in progress.
+const pollStopTimeout = time.Second
 
 var (
 	serveTransport string
@@ -86,7 +90,12 @@ var serveCmd = &cobra.Command{
 		if err := poller.Start(); err != nil {
 			logger.Error("background polling failed to start", "error", logging.Escape(err.Error()))
 		}
-		defer poller.Stop()
+		defer func() {
+			// The check only counts unread mail, so cutting it off loses nothing.
+			if !poller.StopWithin(pollStopTimeout) {
+				logger.Warn("mail check still running at exit; abandoning it", "limit", pollStopTimeout)
+			}
+		}()
 		logger.Info("starting beadle-email MCP server", "version", version, "transport", logging.Escape(serveTransport))
 
 		switch serveTransport {
