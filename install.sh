@@ -99,8 +99,8 @@ TMPDIR_DL="$(mktemp -d)"
 cleanup() { rm -rf "$TMPDIR_DL"; }
 trap cleanup EXIT INT TERM
 
-curl -fsSL "$DOWNLOAD_URL" -o "$TMPDIR_DL/$ASSET" || fail "Failed to download $DOWNLOAD_URL"
-curl -fsSL "$CHECKSUMS_URL" -o "$TMPDIR_DL/checksums.txt" || fail "Failed to download checksums"
+curl --proto "=https" -fsSL "$DOWNLOAD_URL" -o "$TMPDIR_DL/$ASSET" || fail "Failed to download $DOWNLOAD_URL"
+curl --proto "=https" -fsSL "$CHECKSUMS_URL" -o "$TMPDIR_DL/checksums.txt" || fail "Failed to download checksums"
 ok "downloaded"
 
 # --- Step 4: Verify checksum ---
