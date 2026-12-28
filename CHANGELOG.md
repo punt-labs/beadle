@@ -15,6 +15,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   file and rename it onto the installed name. `make install` honors
   `INSTALL_DIR` (default `~/.local/bin`).
 
+- `beadle-email serve --transport ws` delivers replies longer than 64 KiB. One
+  such reply, such as a long email, used to hang the session.
+
+- `beadle-email serve --transport ws` now exits within about 2 seconds of a
+  stop signal. A client that left a request unfinished could keep it running
+  indefinitely.
+
 - `make check` no longer fails in one checkout on lint findings recorded in
   another: the strict lint step keeps its cache per checkout, under `.tmp/`.
 
@@ -142,6 +149,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   per-clone residue outside the tree; remove them by hand.
 
 ### Security
+
+- `install.sh` downloads the binary and its checksums over HTTPS only, and
+  refuses a redirect to plain HTTP.
 
 - Update Gorilla WebSocket to `v1.5.4-0.20240701034025-d67f41855da4`
   to fix weak WebSocket masking randomness (GO-2026-6278).

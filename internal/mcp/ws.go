@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -27,6 +28,9 @@ import (
 const (
 	wsReadLimit = 16 * 1024 * 1024 // 16 MB
 	tokenBytes  = 32               // 256-bit bearer token
+
+	// shutdownTimeout bounds how long shutdown waits for open requests.
+	shutdownTimeout = 2 * time.Second
 )
 
 // WSServer serves MCP sessions over WebSocket at /mcp and a health
@@ -76,7 +80,8 @@ func (ws *WSServer) Token() string {
 }
 
 // ListenAndServe starts the HTTP server on 127.0.0.1:port. It blocks
-// until the context is canceled, then shuts down gracefully. Binding to
+// until the context is canceled, then shuts down, waiting at most
+// shutdownTimeout for open requests. Binding to
 // loopback only, not 0.0.0.0, is the default for Punt Labs daemons --
 // network exposure requires explicit opt-in this server does not offer
 // today.
@@ -104,8 +109,23 @@ func (ws *WSServer) ListenAndServe(ctx context.Context, port int) error {
 	case err := <-errCh:
 		return fmt.Errorf("ws server: %w", err)
 	case <-ctx.Done():
-		return srv.Shutdown(context.Background())
+		return ws.shutdown(ctx, srv)
 	}
+}
+
+// shutdown gives open requests shutdownTimeout to finish, then closes their
+// connections. ctx is already canceled, so only its values carry over: passing
+// it to Shutdown directly would abandon open requests at once.
+func (ws *WSServer) shutdown(ctx context.Context, srv *http.Server) error {
+	graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+
+	err := srv.Shutdown(graceCtx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	ws.logger.Warn("open requests did not finish before the shutdown limit; closing them", "limit", shutdownTimeout)
+	return srv.Close()
 }
 
 // HandleHealth responds with a JSON status object.
@@ -202,10 +222,18 @@ func (ws *WSServer) HandleMCP(w http.ResponseWriter, r *http.Request) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		scanner := bufio.NewScanner(serverReader)
-		scanner.Buffer(make([]byte, 64*1024), 64*1024)
-		for scanner.Scan() {
-			line := scanner.Bytes()
+		// Closing the read end fails the MCP server's pending writes, so an
+		// early return here cannot leave Listen blocked on a full pipe.
+		defer func() { _ = serverReader.Close() }()
+		// A Reader, not a Scanner: a Scanner caps the line length, and a
+		// reply can be as long as the email it carries.
+		replies := bufio.NewReader(serverReader)
+		for {
+			line, err := replies.ReadBytes('\n')
+			if err != nil {
+				break // the session ended and closed the pipe
+			}
+			line = bytes.TrimRight(line, "\r\n")
 			if len(line) == 0 {
 				continue
 			}
