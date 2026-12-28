@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -100,7 +101,13 @@ var serveCmd = &cobra.Command{
 
 		switch serveTransport {
 		case "stdio":
-			return server.ServeStdio(s, server.WithErrorLogger(log.New(io.Discard, "", 0)))
+			err := server.ServeStdio(s, server.WithErrorLogger(log.New(io.Discard, "", 0)))
+			// ServeStdio cancels its own context on SIGTERM or SIGINT: a
+			// requested stop, not a failure.
+			if errors.Is(err, context.Canceled) {
+				return nil
+			}
+			return err
 		case "ws":
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

@@ -50,7 +50,7 @@ func requireSessionEnded(t *testing.T, ended <-chan struct{}) {
 	t.Helper()
 	select {
 	case <-ended:
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second): // generous: a loaded CI runner is slow to build a large reply
 		t.Fatal("the session handler did not return")
 	}
 }

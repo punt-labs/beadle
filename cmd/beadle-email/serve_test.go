@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -90,5 +92,41 @@ func TestServeWS_StopsDuringMailCheck(t *testing.T) {
 		require.NoError(t, err)
 	case <-time.After(8 * time.Second):
 		t.Fatal("the server was still running 8s after SIGTERM")
+	}
+}
+
+// TestServeStdio_SignalExitsCleanly: a stop signal is a requested stop, so the
+// default transport must exit 0 without printing an error, as ws does.
+func TestServeStdio_SignalExitsCleanly(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "beadle-email")
+	out, err := exec.Command("go", "build", "-race", "-o", bin, ".").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT} {
+		t.Run(sig.String(), func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, "serve")
+			cmd.Dir = t.TempDir()
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			stdin, err := cmd.StdinPipe()
+			require.NoError(t, err)
+			defer stdin.Close()
+			stdout, err := cmd.StdoutPipe()
+			require.NoError(t, err)
+			require.NoError(t, cmd.Start())
+
+			// A reply proves the server is up and handling signals.
+			_, err = stdin.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"))
+			require.NoError(t, err)
+			_, err = bufio.NewReader(stdout).ReadString('\n')
+			require.NoError(t, err)
+
+			require.NoError(t, cmd.Process.Signal(sig))
+			require.NoError(t, cmd.Wait(), "stderr: %s", &stderr)
+			require.Empty(t, stderr.String())
+		})
 	}
 }

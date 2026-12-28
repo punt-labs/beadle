@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `beadle-email serve` no longer waits up to 30 seconds at exit for a mail
   server that has stopped answering.
 
+- `beadle-email serve` exits with status 0 when stopped by SIGTERM or SIGINT. It
+  printed `Error: context canceled` and exited 1.
+
 - `beadle-email serve --transport ws` exits within a few seconds of a stop
   signal. An unfinished HTTP request could keep it running indefinitely.
 

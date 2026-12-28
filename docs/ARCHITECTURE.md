@@ -49,7 +49,7 @@ Two rules follow from that, and both are load-bearing:
 | `internal/channel/` | Channel interface — shared contract for Beadle communication channels (`Message`, `TrustLevel`, shared types) |
 | `internal/email/` | IMAP client (Proton Bridge), MIME parser, trust classifier, SMTP/Resend senders |
 | `internal/pgp/` | GPG signature verification and signing via `gpg` CLI. Verification runs in an isolated GNUPGHOME; signing and decryption use the owner's system keyring |
-| `internal/mcp/` | MCP tool definitions and handlers (21 always-on tools; 2 poll tools gated on config) |
+| `internal/mcp/` | MCP tool definitions and handlers (22 tools, plus 2 poll tools that `serve` always registers) |
 | `internal/daemon/` | Mail-triggered mission pipeline: planner, spawner, runner, mission/command model, persistence |
 | `internal/contacts/` | Address book storage and lookup |
 | `internal/identity/` | Resolves which identity beadle operates as |
@@ -145,7 +145,7 @@ attribute maps, raw OTel or exporters. All fields below are required:
 | Schema | Fields |
 | ------ | ------ |
 | `beadle.cli.command` | `command`: closed enum of CLI commands (nested paths use underscores); `outcome`: `ok` / `error`; `elapsed_ms`: duration |
-| `beadle.mcp.tool` | `tool`: closed enum of the 23 registered tool names; `outcome`: `ok` / `error` / `denied`; `elapsed_ms`: duration |
+| `beadle.mcp.tool` | `tool`: closed enum of the 24 registered tool names; `outcome`: `ok` / `error` / `denied`; `elapsed_ms`: duration |
 | `beadle.daemon.mission` | `outcome`: `created` / `below_trust` / `no_permission` / `no_command` / `failed`; `elapsed_ms`: duration |
 
 The shared package also stores span timestamps and schema version. No
