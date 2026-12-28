@@ -33,8 +33,8 @@ adds a noun-verb naming assessment against
 | Show identity | `whoami` | `identity show` | — | Different output (see gap #5) |
 | Switch identity | `switch_identity` | — | — | MCP only, session-scoped |
 | Set repo identity | — | `identity set` | — | CLI only, persistent config |
-| Poll status | `get_poll_status` | — | — | MCP only; present only when polling is configured |
-| Set poll interval | `set_poll_interval` | — | — | MCP only; present only when polling is configured |
+| Poll status | `get_poll_status` | — | — | MCP only; always listed by `serve` |
+| Set poll interval | `set_poll_interval` | — | — | MCP only; always listed by `serve` |
 | Enable in repo | `enable action=enable` | `enable` | `/beadle enable` | Same local or project enablement |
 | Disable in repo | `enable action=disable` | `disable` | `/beadle disable` | Same local or project disablement |
 | Health check | — | `doctor` | — | CLI only |
@@ -86,7 +86,7 @@ tier from noun-first, as they name a machine-level action, not a domain noun.
 | `/mail` and `/send` no CLI parity concern | Conversational wrappers over the `send` primitive |
 | `install`/`uninstall` CLI-only | Machine setup, not repository enablement |
 | `batch_move_messages`, `batch_mark_messages` MCP only | Batch variants for the conversational surface; CLI scripts loop the singular verb |
-| `get_poll_status`, `set_poll_interval` MCP only, conditional | Appear only when polling is configured for the identity |
+| `get_poll_status`, `set_poll_interval` MCP only | Always listed by `serve`, whether or not polling is configured |
 
 ## Questionable gaps
 

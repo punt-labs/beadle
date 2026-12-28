@@ -173,14 +173,44 @@ func (p *Poller) loadInterval() (time.Duration, error) {
 
 // Stop signals the polling goroutine to exit and waits for it to finish.
 func (p *Poller) Stop() {
+	if p.signalStop() {
+		p.wg.Wait()
+	}
+}
+
+// StopWithin is Stop for a process about to exit: it waits at most limit, then
+// leaves a check still in progress to end with the process. It reports whether
+// polling had finished. Use it only where the callbacks are safe to cut off,
+// and do not restart the poller after it returns false.
+func (p *Poller) StopWithin(limit time.Duration) bool {
+	if !p.signalStop() {
+		return true
+	}
+	done := make(chan struct{})
+	go func() {
+		p.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		return false
+	}
+}
+
+// signalStop tells the polling goroutine to exit. It reports whether there was
+// one to tell.
+func (p *Poller) signalStop() bool {
 	p.mu.Lock()
 	ch := p.stopCh
 	p.stopCh = nil
 	p.mu.Unlock()
-	if ch != nil {
-		close(ch)
-		p.wg.Wait()
+	if ch == nil {
+		return false
 	}
+	close(ch)
+	return true
 }
 
 // SetInterval validates and applies a new polling interval.

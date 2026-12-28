@@ -22,7 +22,7 @@ trap 'chmod -R u+w "$work"; rm -rf -- "$work"' EXIT
 runtime=$work/runtime
 mkdir -p "$runtime"/{bin,cache,go,go-tools,node/bin,node/lib/node_modules}
 cat > "$runtime/inputs"
-test -s "$runtime/inputs"
+[[ -s "$runtime/inputs" ]]
 
 go_root=$(go env GOROOT)
 cp -R -L "$go_root/." "$runtime/go"

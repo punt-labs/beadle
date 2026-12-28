@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -58,7 +59,7 @@ func TestWSServer_MCPInitialize(t *testing.T) {
 	headers.Set("Authorization", "Bearer "+ws.Token())
 	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 	require.NoError(t, err)
 	defer conn.Close()
@@ -110,7 +111,7 @@ func TestWSServer_RejectsNoToken(t *testing.T) {
 		defer conn.Close()
 	}
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 
 	rejected := err != nil || (wsResp != nil && wsResp.StatusCode != http.StatusSwitchingProtocols)
@@ -141,11 +142,106 @@ func TestWSServer_RejectsOriginHeader(t *testing.T) {
 		defer conn.Close()
 	}
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 
 	rejected := conn == nil || err != nil
 	assert.True(t, rejected, "a WebSocket dial with a foreign Origin header must be rejected")
+}
+
+// TestWSServer_LargeReply sends a reply longer than 64 KiB, as reading a long
+// email does. It must arrive whole, and the session must survive it.
+func TestWSServer_LargeReply(t *testing.T) {
+	want := strings.Repeat("x", 200*1024)
+	s := server.NewMCPServer("beadle-email", "test", server.WithToolCapabilities(false))
+	s.AddTool(mcp.NewTool("large"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return mcp.NewToolResultText(want), nil
+	})
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	ws := mcptools.NewWSServer(s, "test", logger)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", ws.HandleMCP)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer "+ws.Token())
+	conn, wsResp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/mcp", headers)
+	if wsResp != nil {
+		defer wsResp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer conn.Close()
+
+	for id := 1; id <= 2; id++ {
+		require.NoError(t, conn.WriteJSON(map[string]any{
+			"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{"name": "large"},
+		}))
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
+		var resp struct {
+			ID     int `json:"id"`
+			Result struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		require.NoError(t, conn.ReadJSON(&resp), "call %d", id)
+		assert.Equal(t, id, resp.ID)
+		require.Len(t, resp.Result.Content, 1)
+		assert.Len(t, resp.Result.Content[0].Text, len(want))
+	}
+}
+
+// TestWSServer_ShutdownIsBounded holds a request open across shutdown: the
+// client declares a body and never sends it, so the request never finishes.
+// ListenAndServe must still return once its context is canceled.
+func TestWSServer_ShutdownIsBounded(t *testing.T) {
+	s := server.NewMCPServer("beadle-email", "test", server.WithToolCapabilities(false))
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	ws := mcptools.NewWSServer(s, "test", logger)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.NoError(t, ln.Close())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- ws.ListenAndServe(ctx, port) }()
+
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	var conn net.Conn
+	require.Eventually(t, func() bool {
+		c, dialErr := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+		if dialErr != nil {
+			return false
+		}
+		conn = c
+		return true
+	}, 2*time.Second, 50*time.Millisecond, "server did not start")
+	defer conn.Close()
+
+	_, err = fmt.Fprintf(conn, "POST /health HTTP/1.1\r\nHost: %s\r\nContent-Length: 10\r\n\r\n", addr)
+	require.NoError(t, err)
+
+	// No response within this window proves the request is in flight and stuck.
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(300*time.Millisecond)))
+	_, err = conn.Read(make([]byte, 1))
+	var netErr net.Error
+	require.ErrorAs(t, err, &netErr)
+	require.True(t, netErr.Timeout(), "the request must still be open when shutdown starts")
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err, "a forced close on a requested shutdown is not a failure")
+	case <-time.After(5 * time.Second):
+		t.Fatal("ListenAndServe did not return within 5s of cancellation")
+	}
 }
 
 func TestWSServer_ListenAndServe(t *testing.T) {
@@ -189,7 +285,7 @@ func TestWSServer_ListenAndServe(t *testing.T) {
 	headers.Set("Authorization", "Bearer "+ws.Token())
 	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, headers)
 	if wsResp != nil {
-		defer func() { _ = wsResp.Body.Close() }()
+		defer wsResp.Body.Close()
 	}
 	require.NoError(t, err)
 	defer conn.Close()

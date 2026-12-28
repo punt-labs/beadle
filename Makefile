@@ -249,8 +249,10 @@ install: build ## Build and install to ~/.local/bin
 
 # Runs both installers -- this Makefile's install_bin macro and install.sh's own
 # install_binary (via --install-local, no download) -- twice each, into a plain
-# directory and one whose name contains a space.
-test-install: ## Regression test: install and install.sh replace the binary by rename, not in place
+# directory and one whose name contains a space. Then runs install.sh with a
+# stub curl, which records its arguments and fails the checksum download, so
+# the script stops before it installs anything.
+test-install: ## Regression test: installs replace the binary by rename; install.sh downloads over HTTPS only
 	@set -e; \
 	mkdir -p "$(CURDIR)/.tmp"; \
 	tmp=$$(mktemp -d "$(CURDIR)/.tmp/test-install.XXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
@@ -275,6 +277,16 @@ test-install: ## Regression test: install and install.sh replace the binary by r
 	check via_make "sp ace"; \
 	check via_script plain; \
 	check via_script "sp ace"; \
+	mkdir -p "$$tmp/stubs" "$$tmp/home"; \
+	printf '#!/bin/sh\nexit 0\n' > "$$tmp/stubs/claude"; \
+	printf '#!/bin/sh\necho "$$*" >> "$$CURL_LOG"\ncase "$$*" in *checksums.txt*) exit 22;; esac\n' > "$$tmp/stubs/curl"; \
+	chmod 755 "$$tmp/stubs/claude" "$$tmp/stubs/curl"; \
+	if HOME="$$tmp/home" CURL_LOG="$$tmp/curl.log" PATH="$$tmp/stubs:$$PATH" sh "$(CURDIR)/install.sh" > "$$tmp/out" 2>&1; then \
+		echo "test-install: FAIL (downloads) -- install.sh continued without checksums"; cat "$$tmp/out"; exit 1; \
+	fi; \
+	test "$$(wc -l < "$$tmp/curl.log" | tr -d ' ')" = "2" || { echo "test-install: FAIL (downloads) -- expected 2 curl calls"; cat "$$tmp/out"; exit 1; }; \
+	test "$$(grep -c -- '--proto =https ' "$$tmp/curl.log")" = "2" || { echo "test-install: FAIL (downloads) -- a download may follow a redirect to plain HTTP:"; cat "$$tmp/curl.log"; exit 1; }; \
+	echo "test-install: ok (downloads are HTTPS only)"; \
 	echo "test-install: PASS"
 
 deploy-commands: ## Deploy commands to ~/.claude/commands/

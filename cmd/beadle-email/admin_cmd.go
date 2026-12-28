@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -27,6 +29,9 @@ import (
 )
 
 // --- serve ---
+
+// pollStopTimeout bounds how long serve waits at exit for a mail check in progress.
+const pollStopTimeout = time.Second
 
 var (
 	serveTransport string
@@ -86,12 +91,23 @@ var serveCmd = &cobra.Command{
 		if err := poller.Start(); err != nil {
 			logger.Error("background polling failed to start", "error", logging.Escape(err.Error()))
 		}
-		defer poller.Stop()
+		defer func() {
+			// The check only counts unread mail, so cutting it off loses nothing.
+			if !poller.StopWithin(pollStopTimeout) {
+				logger.Warn("mail check still running at exit; abandoning it", "limit", pollStopTimeout)
+			}
+		}()
 		logger.Info("starting beadle-email MCP server", "version", version, "transport", logging.Escape(serveTransport))
 
 		switch serveTransport {
 		case "stdio":
-			return server.ServeStdio(s, server.WithErrorLogger(log.New(io.Discard, "", 0)))
+			err := server.ServeStdio(s, server.WithErrorLogger(log.New(io.Discard, "", 0)))
+			// ServeStdio cancels its own context on SIGTERM or SIGINT: a
+			// requested stop, not a failure.
+			if errors.Is(err, context.Canceled) {
+				return nil
+			}
+			return err
 		case "ws":
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
