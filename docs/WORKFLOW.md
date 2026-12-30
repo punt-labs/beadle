@@ -33,7 +33,8 @@ LoopState
                             --   label repo:beadle)
   validated     : ℙ ISSUE   -- re-proven against current main
   claimed       : ℙ ISSUE   -- the current batch
-  closed        : ℙ ISSUE   -- issues completed by a merged PR
+  closed        : ℙ ISSUE   -- Done in Linear at ship time; reopened if
+                            --   their PR is abandoned
   activeWorkers : ℙ WORKER  -- sub-agents editing the shared worktree
   testCount     : ℕ         -- tests collected by go test
   ------------------------------------------------------------------
@@ -250,7 +251,9 @@ function pr_loop(unit):
         classified correctly against a live mailbox
 
     # D. SHIP
-    mark the Linear issue Done
+    mark the Linear issue Done            # before the push, once verified;
+                                          # reopen it if the PR is abandoned
+                                          # or closed unmerged
     push; create the PR (description carries the verification playbook)
     # Qodo reviews once on open; Bugbot reviews once on open — pr-review.md
     schedule a background poll with /loop   # never gh pr checks --watch,
