@@ -17,7 +17,7 @@ Every non-trivial task uses an ethos pipeline. Select the pipeline based on the 
 | `design` (Z-spec), then `build` | Complex stateful systems: Z-spec modeling before implementation. `jms` writes the spec, `jra` critiques it |
 | `conceive` | New feature with product uncertainty: Working Backwards validation first |
 | `diagnose` | Recurring bugs, data corruption, incidents: structured root cause analysis |
-| `conceive`, `design`, one `build` per issue, then `accept` | Epics, cross-cutting work: product validation + formal spec + implementation + acceptance check |
+| `conceive`, `design`, one `build` per issue, then `accept` | Epics, cross-cutting work: product validation + formal spec + implementation + acceptance check. The leader writes a short retrospective after `accept`. |
 
 Selection rules (evaluate in order):
 
@@ -26,7 +26,7 @@ Selection rules (evaluate in order):
 3. Context mentions cause of error, recurring bug, postmortem → `diagnose`
 4. Write-set is all markdown or `docs/`, and nothing is being decided → `document`
 5. Context mentions test gap → `build` with `kwb` as the worker
-6. 11+ files or multi-repo context → `design`, then one `build` per issue in each repo, then `accept`
+6. 11+ files or multi-repo context → `design` (skip it when the design is settled), then one `build` per issue in each repo, then `accept`
 7. 4+ files or 3+ success criteria, and the design is not settled → `design`, then `build`
 8. Otherwise → `build`
 
@@ -56,7 +56,7 @@ This creates 7 missions (open → implement → review → fix → demo → pr �
 
 **`--worker`/`--evaluator` set the default pair for every stage. `--stage-worker stage=handle` and `--stage-evaluator stage=handle` override one stage, and both are repeatable.** Set the seat split in the start command, so the contracts carry it:
 
-- **`open`, `pr`, `land`**: `claude`. Workers never create branches, push or open PRs.
+- **`open`, `pr`, `land`**: `claude`. Workers never create branches, push or open PRs. At `pr`, the leader marks the ticket Done in Linear before the push; `land` confirms it.
 - **`review`**: `djb` for security-critical work, otherwise the implementer's pair evaluator. The implementer never reviews its own code.
 - **`fix`**: the implementer fixes; the reviewer who raised the findings is the evaluator.
 - **`demo`**: `jbh` (qa-engineer), the verification gate against the installed artifact before the PR opens (`docs/WORKFLOW.md` § The demo gate).
@@ -89,7 +89,7 @@ ethos pipeline start design \
   --var target=docs/pipeline-v2.tex
 ```
 
-For a Go design, use `bwk` and `mdm` in place of `jms` and `jra`. At `decide`, the leader puts the question to the operator and records the answer.
+For a Go design, use `bwk` and `mdm` in place of `jms` and `jra`. At `decide`, the leader puts the question to the operator and records the answer. `design` has no `open` stage. The leader creates the document's branch before spawning the first worker.
 
 ## Execution Loop
 
@@ -99,8 +99,8 @@ For each stage in the pipeline:
 2. **Wait**: notification arrives when agent completes.
 3. **Review**: read the diff and the result artifact.
 4. **Reflect**: `ethos mission reflect <id> --file <path>`. Pass or findings.
-5. **Advance or close**: if findings → `ethos mission advance <id>`; `SendMessage` the same worker to fix (not a fresh spawn) when the fix builds on its own round. If clean → `ethos mission close <id>`, next stage unblocks.
-6. **Commit**: after each clean stage. Tests must pass at every commit.
+5. **Advance or close**: if findings → `ethos mission advance <id>`; `SendMessage` the same worker to fix (not a fresh spawn) when the fix builds on its own round. If clean → `ethos mission close <id>`, next stage unblocks. `review` and `demo` have one round: close a complete review with a pass, and send its findings to `fix`.
+6. **Verify commits**: the worker commits; tests must pass at every commit.
 
 ### Reuse vs respawn
 

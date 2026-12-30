@@ -104,7 +104,7 @@ latitude.
 
 **COO role:** Review the diff against the design. Any
 deviation is a finding. Verify tests pass. Reflect, advance if needed.
-Commit when clean.
+Verify the commits when clean.
 
 ### Between Stages 2 and 3: The Test Mission
 
@@ -129,7 +129,7 @@ stage 2 produced. Focus areas:
 
 **COO role:** Review test coverage. Are the critical paths tested? Are
 the edge cases from the architecture doc covered? Reflect, advance if
-needed. Commit when clean.
+needed. Verify the commits when clean.
 
 ### Stage 3: Review
 
@@ -173,8 +173,16 @@ journeys that jbh cannot reach.
 **Output:** The tested commit, each command run through the installed binary,
 and expected versus actual output ([`WORKFLOW.md`](WORKFLOW.md) § The demo gate).
 
-**COO role:** Read the evidence. A broken journey is a defect: kwb writes the
-failing test, the implementer fixes it, and the demo runs again.
+**COO role:** Read the evidence. A broken journey is a defect. Before the demo
+result is submitted, dispatch kwb (failing test), then the implementer (fix),
+into the run with `--pipeline`. Then jbh repeats the demo and submits.
+
+If a failing result was already submitted, close the demo with
+`ethos mission close <demo-mission-id> --status failed`. Dispatch the same two
+fix missions, then create a new demo with `ethos mission create --file <path>`.
+Its contract sets `type: demo`, `write_set: []`, the run's `pipeline` id,
+`depends_on: [<fix-mission-id>]` and `replaces: <demo-mission-id>`.
+`ethos mission dispatch` cannot create it, because it requires a write set.
 
 ### Stage 6: PR
 
@@ -188,14 +196,20 @@ every review thread answered and resolved. The documentation commit covers:
 - DESIGN.md example updates if the implementation changed field names
 - README updates if user-facing behavior changed
 
-Commit the documentation before pushing.
+Commit the documentation before pushing. Then mark the ticket Done in Linear,
+and push. If the PR is abandoned or closed unmerged, reopen the ticket.
 
 ### Stage 7: Land
 
 **Who:** COO directly.
 
 **Output:** The merge commit on `main`, the branch deleted, and the ticket
-closed. If code changed after the demo, repeat the demo before merging.
+confirmed Done.
+
+If code changed after the demo passed, jbh repeats the demo on the new head
+before the merge. The `land` result records the tested commit and the output.
+A broken journey gets the same two fix missions as in stage 5, then another
+demo.
 
 ## Execution Loop Per Stage
 
@@ -215,12 +229,14 @@ Every other stage runs this loop:
 
 4. Reflect: ethos mission reflect <id> --file <path>
    Pass → ethos mission close <id>, next stage unblocks.
-   Findings → ethos mission advance <id>.
+   Findings on this stage's own work → ethos mission advance <id>.
+   review and demo have one round and cannot advance. A complete review
+   passes and closes; its findings go to fix.
 
 5. If advanced: spawn fresh worker to address findings.
    Go to step 2. Repeat until clean.
 
-6. Commit: git add + git commit. Tests must pass.
+6. Verify: the worker's commits are on the branch and tests pass at each one.
 ```
 
 ## Review and Fix Cycle (Detail)
@@ -266,9 +282,10 @@ set the issue Done          # when stage closes clean
 ```
 
 The issues mirror the pipeline stages. When a stage closes in ethos,
-the corresponding issue closes. The epic issue closes when all stage
-issues are closed and the PR is merged. The `open` stage marks the run's ticket
-In Progress, and the `land` stage closes it.
+the corresponding issue closes. The `open` stage marks the run's ticket
+In Progress. The `pr` stage marks it Done before the push, and the `land` stage
+confirms it. An epic that is the run's ticket follows the same rule. Reopen the
+ticket if the PR is abandoned or closed unmerged.
 
 **In-session tracking:** Use `TaskCreate` for the active session's
 task list. Map each task to its Linear issue ID. Mark tasks `in_progress`
@@ -311,10 +328,10 @@ After stage 4:
 
 1. `make check` — all quality gates pass, then the local review sequence on the full diff ([`WORKFLOW.md`](WORKFLOW.md) § Local review before the PR)
 2. Stage 5: demo the reviewed commit
-3. Stage 6: commit the documentation, push branch, create PR
+3. Stage 6: commit the documentation, mark the ticket Done in Linear, push branch, create PR
 4. Qodo and Bugbot review once at open, at most two rounds ([`WORKFLOW.md`](WORKFLOW.md))
 5. Stage 7: merge
-6. Mark all task issues and the epic Done in Linear
+6. Confirm the ticket is Done, and close the `pr` and `land` task issues in Linear
 7. Recap email to the CEO
 
 ## What Can Go Wrong
