@@ -58,6 +58,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Contributor instructions follow ethos 6.0.0: `docs/process.md` and
+  `.claude/rules/delegation.md` use its pipelines (`build`, `design`,
+  `diagnose`, `document`, `conceive`, `accept`), start runs with
+  `ethos pipeline start`, and assign the reviewer, tester and QA seats per
+  stage.
+
 - Align repository enablement with Punt Labs' scoped standard: personal by
   default, shared on request, with opt-out, pinned guide refresh, and the same
   controls from the CLI, MCP and slash command. Hooks, inbox polling and

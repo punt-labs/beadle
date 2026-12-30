@@ -10,57 +10,96 @@ Every non-trivial task uses an ethos pipeline. Select the pipeline based on the 
 
 | Pipeline | When to use |
 |----------|------------|
-| `quick` | Well-understood changes: bug fixes, single-file tasks, mechanical updates |
-| `docs` | Documentation-only: ADRs, README, CHANGELOG, architecture docs |
-| `coverage` | Test gap identified: measure, write tests, verify delta |
-| `standard` | Features with clear goals: 4+ files, needs design-implement-test-review-document |
-| `product` | New feature with product uncertainty: Working Backwards validation first |
-| `formal` | Complex stateful systems: Z-spec modeling before implementation |
-| `coe` | Recurring bugs, data corruption, incidents: structured root cause analysis |
-| `full` | Epics, cross-cutting work: product validation + formal spec + implementation + retro |
+| `build` | What to change is known: bug fixes with a known cause, single-file tasks, mechanical updates, features whose design is settled |
+| `build` (test gap) | Test gap identified: measure, write tests, verify delta. `kwb` is the worker |
+| `document` | Documentation-only: ADRs for settled decisions, README, CHANGELOG, architecture docs |
+| `design`, then `build` | Features with clear goals but no settled design: 4+ files, needs design before implementation |
+| `design` (Z-spec), then `build` | Complex stateful systems: Z-spec modeling before implementation. `jms` writes the spec, `jra` critiques it |
+| `conceive` | New feature with product uncertainty: Working Backwards validation first |
+| `diagnose` | Recurring bugs, data corruption, incidents: structured root cause analysis |
+| `conceive`, `design`, one `build` per issue, then `accept` | Epics, cross-cutting work: product validation + formal spec + implementation + acceptance check |
 
 Selection rules (evaluate in order):
 
-1. Context mentions PR/FAQ, working backwards, product validation → `product`
-2. Context mentions Z-spec, formal spec, model check, state machine → `formal`
-3. Context mentions cause of error, recurring bug, postmortem → `coe`
-4. Write-set is all markdown or `docs/` → `docs`
-5. Context mentions test gap → `coverage`
-6. 11+ files or multi-repo context → `full`
-7. 4+ files or 3+ success criteria → `standard`
-8. Otherwise → `quick`
+1. Context mentions PR/FAQ, working backwards, product validation → `conceive`
+2. Context mentions Z-spec, formal spec, model check, state machine → `design` with `jms`, then `build`
+3. Context mentions cause of error, recurring bug, postmortem → `diagnose`
+4. Write-set is all markdown or `docs/`, and nothing is being decided → `document`
+5. Context mentions test gap → `build` with `kwb` as the worker
+6. 11+ files or multi-repo context → `design`, then one `build` per issue in each repo, then `accept`
+7. 4+ files or 3+ success criteria, and the design is not settled → `design`, then `build`
+8. Otherwise → `build`
 
 Escalation only goes up. Never demote mid-flight.
 
-## Instantiation
+## Starting a run
+
+Use the ethos `pipeline` MCP tool first (methods `list`, `show`, `start`; `start` takes `dry_run`). The command line writes the same records:
 
 ```bash
-# Preview before creating
-ethos mission pipeline instantiate standard --dry-run \
+# Preview: add --dry-run. It checks every stage and creates no mission.
+# Create: produces one mission per stage with depends_on wiring.
+ethos pipeline start build \
   --leader claude --worker bwk --evaluator mdm \
-  --var feature=pipeline-v2 \
-  --var target=internal/daemon/
-
-# Create — produces one mission per stage with depends_on wiring
-ethos mission pipeline instantiate standard \
-  --leader claude --worker bwk --evaluator mdm \
+  --stage-worker open=claude \
+  --stage-worker review=djb --stage-evaluator review=bwk \
+  --stage-evaluator fix=djb \
+  --stage-worker demo=jbh --stage-evaluator demo=kwb \
+  --stage-worker pr=claude --stage-worker land=claude \
+  --ticket PL-1234 --budget-minutes 60 \
+  --context "Read docs/ARCHITECTURE.md and docs/WORKFLOW.md first" \
   --var feature=pipeline-v2 \
   --var target=internal/daemon/
 ```
 
-This creates 5 missions (design → implement → test → review → document) with `inputs_from` dependency edges. The leader is the quality gate between stages.
+This creates 7 missions (open → implement → review → fix → demo → pr → land) with `depends_on` dependency edges. The leader is the quality gate between stages. `build`, `diagnose`, `document` and `accept` need `--ticket`.
 
-**`--worker`/`--evaluator` are global: ethos stamps the same pair onto every stage of the pipeline — there is no per-stage override flag.** So the command above does *not* route the test stage to a different handle on its own. The leader enforces the seat split at spawn time, not through instantiation: when the `test` stage unblocks, the leader spawns `kwb` (test-engineer) for it — not the `--worker` implementer — and when `review` unblocks, spawns the implementer's pair evaluator. The implementer is never the test author of record for its own code; the spawn is what makes that true, not the instantiate command. Where the split must be enforced in the contract itself, dispatch the test stage as its own single mission (`ethos mission dispatch --worker kwb --evaluator <implementer>`) instead of relying on the pipeline's global worker. After `review`, before the PR opens, the leader dispatches `jbh` (qa-engineer) for the verification gate against the installed artifact (`docs/WORKFLOW.md` § C. DEMO).
+**`--worker`/`--evaluator` set the default pair for every stage. `--stage-worker stage=handle` and `--stage-evaluator stage=handle` override one stage, and both are repeatable.** Set the seat split in the start command, so the contracts carry it:
+
+- **`open`, `pr`, `land`**: `claude`. Workers never create branches, push or open PRs.
+- **`review`**: `djb` for security-critical work, otherwise the implementer's pair evaluator. The implementer never reviews its own code.
+- **`fix`**: the implementer fixes; the reviewer who raised the findings is the evaluator.
+- **`demo`**: `jbh` (qa-engineer), the verification gate against the installed artifact before the PR opens (`docs/WORKFLOW.md` § The demo gate).
+
+**`build` has no test stage, and the implementer is never the test author of record for its own code.** When `implement` closes, the leader dispatches `kwb` (test-engineer) into the same run, and holds the `review` spawn until that mission closes:
+
+```bash
+ethos mission dispatch \
+  --pipeline <run-id> --depends-on <implement-mission-id> \
+  --worker kwb --evaluator bwk \
+  --write-set "internal/daemon/pipeline_edge_test.go" \
+  --criteria "the untested error paths have tests" \
+  --criteria "make check passes" \
+  --ticket PL-1234 --budget-minutes 60
+```
+
+`--pipeline` lets this mission claim files that the run's open stages also claim. The evaluator is the implementing specialist.
+
+A `design` run needs the same split. Its critique stage takes the default worker unless you override it, so name a different handle:
+
+```bash
+ethos pipeline start design \
+  --leader claude --worker jms --evaluator jra \
+  --stage-worker critique=jra --stage-evaluator critique=jms \
+  --stage-worker decide=claude --stage-worker land=claude \
+  --stage-worker tracker=claude \
+  --budget-minutes 60 \
+  --context "Read docs/ARCHITECTURE.md and docs/WORKFLOW.md first" \
+  --var feature=pipeline-v2 \
+  --var target=docs/pipeline-v2.tex
+```
+
+For a Go design, use `bwk` and `mdm` in place of `jms` and `jra`. At `decide`, the leader puts the question to the operator and records the answer.
 
 ## Execution Loop
 
 For each stage in the pipeline:
 
-1. **Spawn or continue** (see "Reuse vs respawn" below): for a stage's first pass, `Agent(subagent_type=<worker>, run_in_background=true)` with a prompt pointing at the mission ID. For a re-examination of work the same agent just did — a reviewer looking at a fix to findings it raised, a worker reworking its own round — `SendMessage` to that agent instead, so it keeps the context it already built.
+1. **Spawn or continue** (see "Reuse vs respawn" below): for a stage's first pass, run `ethos mission claim <id>` so the spawn is recorded under that mission, then `Agent(subagent_type=<worker>, run_in_background=true)` with a prompt pointing at the mission ID. For a re-examination of work the same agent just did — a reviewer looking at a fix to findings it raised, a worker reworking its own round — `SendMessage` to that agent instead, so it keeps the context it already built.
 2. **Wait**: notification arrives when agent completes.
 3. **Review**: read the diff and the result artifact.
 4. **Reflect**: `ethos mission reflect <id> --file <path>`. Pass or findings.
-5. **Advance or close**: if findings → `ethos mission advance <id>`; `SendMessage` the same worker to fix (not a fresh spawn) when the fix builds on its own round. If clean → mission closes, next stage unblocks.
+5. **Advance or close**: if findings → `ethos mission advance <id>`; `SendMessage` the same worker to fix (not a fresh spawn) when the fix builds on its own round. If clean → `ethos mission close <id>`, next stage unblocks.
 6. **Commit**: after each clean stage. Tests must pass at every commit.
 
 ### Reuse vs respawn
@@ -107,7 +146,8 @@ For work that genuinely doesn't fit a pipeline (rare):
 ethos mission dispatch \
   --worker bwk --evaluator mdm \
   --write-set "internal/email/config.go,internal/email/config_test.go" \
-  --criteria "1m is a valid poll interval,make check passes" \
+  --criteria "1m is a valid poll interval" \
+  --criteria "make check passes" \
   --context "Add 1m to validPollIntervals map" \
   --ticket PL-1234 --budget 1
 ```
@@ -140,8 +180,9 @@ The contract names the write set, success criteria, and budget.
 Only write to files listed in the write set. After your work for
 this round, submit a result artifact:
 `ethos mission result <id> --file <path>`. See
-`ethos mission result --help` for the YAML shape. Do not commit,
-push, or merge — return results to me.
+`ethos mission result --help` for the YAML shape. Commit locally on
+the current branch when the stage changes tracked files. Do not
+create branches, push, or merge — return results to me.
 ```
 
 Write-set admission is advisory — the leader verifies compliance during review, not the runtime.
@@ -158,7 +199,7 @@ Two specialists per domain. Within each row, the worker and evaluator must be di
 | Crypto / PGP implementation | `bwk` | `djb` (Bernstein) — security |
 | Security / threat-modeling / policy (findings only) | `djb` | `bwk` |
 | Infrastructure / CI / Makefile provisioning / install.sh | `adb` (Lovelace) | `djb` — provisioning is a trust boundary; `rsc` for a pure toolchain-pin change |
-| Test stage of any pipeline; regression test for a bug; coverage gap | `kwb` (Beck) — `*_test.go` only | the implementing specialist (`bwk`, `mdm`, `adb`) — it is their code the tests indict |
+| Test mission of any `build` or `diagnose` run; regression test for a bug; coverage gap | `kwb` (Beck) — `*_test.go` only | the implementing specialist (`bwk`, `mdm`, `adb`) — it is their code the tests indict |
 | Test infrastructure (`testserver`, `daemontest`, fixtures, helpers) | `kwb` | `bwk` |
 | QA / verification gate: installed binary, CLI and daemon entry points, `scripts/`, example recipes, the manual live tier — expected-vs-actual evidence, bug reproduction | `jbh` (Bach) — read-only + Bash | `kwb` — a broken journey becomes a failing test |
 | Formal methods (Z): daemon-pipeline and trust-model schemas, model-checking a formal class before implementation | `jms` (Spivey) | `jra` (Abrial) — B method |
